@@ -26,7 +26,7 @@ export default function Login({ branding }) {
   }
 
   return (
-    <main className="w-full min-h-screen flex flex-col justify-center items-center p-gutter bg-surface">
+    <main className="w-full min-h-dvh flex flex-col justify-center items-center p-gutter bg-surface">
       <div className="flex flex-col w-full items-center justify-center py-space-xl">
         <div className="relative w-full max-w-md bg-surface-container-lowest rounded-xl shadow-xl p-8 sm:p-10 flex flex-col items-center">
           <div className="absolute -top-10 left-1/2 -translate-x-1/2 w-48 h-16 bg-primary/10 rounded-full blur-2xl pointer-events-none" />

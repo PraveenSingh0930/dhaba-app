@@ -23,7 +23,7 @@ export default function Entry() {
   }
 
   return (
-    <main className="w-full min-h-screen flex flex-col justify-center items-center p-gutter bg-surface">
+    <main className="w-full min-h-dvh flex flex-col justify-center items-center p-gutter bg-surface">
       <div className="relative w-full max-w-md bg-surface-container-lowest rounded-xl shadow-xl p-8 sm:p-10 flex flex-col items-center">
         <div className="absolute top-4 right-4">
           <LanguageSwitch />
