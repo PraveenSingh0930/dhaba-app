@@ -9,8 +9,9 @@ import { PageSkeleton } from '../components/Skeleton'
 import { useToastError } from '../lib/toast'
 import { t } from '../lib/i18n'
 
-// One dish tile. Memoised so tapping Add on one dish doesn't re-render every other tile.
-const ProductCard = memo(function ProductCard({ item, out, stock, category, onAdd }) {
+// One dish tile. Memoised so changing one dish doesn't re-render every other tile.
+// Once a dish is in the cart, the tile shows a − qty + stepper, so phones don't need the cart for quick changes.
+const ProductCard = memo(function ProductCard({ item, out, stock, category, qty, onAdd, onQty }) {
   return (
     <div className={`bg-surface-container-lowest p-space-md rounded-xl shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between ${out ? 'opacity-50' : ''}`}>
       <div>
@@ -21,15 +22,27 @@ const ProductCard = memo(function ProductCard({ item, out, stock, category, onAd
         <h3 className="font-headline-sm text-headline-sm text-on-surface leading-snug">{item.name}</h3>
         <p className="font-body-sm text-body-sm text-on-surface-variant line-clamp-1">{category}</p>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2 mt-space-md pt-space-xs">
+      <div className="flex items-center justify-between gap-2 mt-space-md pt-space-xs">
         <span className="font-numeric-pos-md text-numeric-pos-md text-on-surface">{rupeesShort(item.price)}</span>
-        <button
-          onClick={() => onAdd(item.id)}
-          disabled={out}
-          className="bg-primary-fixed hover:bg-primary text-on-primary-fixed hover:text-on-primary px-space-md py-1.5 rounded-lg font-label-md text-label-md flex items-center gap-1 transition-colors disabled:cursor-not-allowed"
-        >
-          <Icon name="add" className="text-[16px]" /> Add
-        </button>
+        {qty > 0 ? (
+          <div className="flex items-center bg-primary-fixed rounded-lg">
+            <button onClick={() => onQty(item.id, qty - 1)} aria-label={t("Remove one")} className="w-10 h-10 flex items-center justify-center rounded-lg text-on-primary-fixed hover:bg-primary hover:text-on-primary transition-colors">
+              <Icon name="remove" className="text-[18px]" />
+            </button>
+            <span className="w-7 text-center font-label-md text-label-md text-on-primary-fixed">{qty}</span>
+            <button onClick={() => onAdd(item.id)} disabled={out} aria-label={t("Add one")} className="w-10 h-10 flex items-center justify-center rounded-lg text-on-primary-fixed hover:bg-primary hover:text-on-primary transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
+              <Icon name="add" className="text-[18px]" />
+            </button>
+          </div>
+        ) : (
+          <button
+            onClick={() => onAdd(item.id)}
+            disabled={out}
+            className="min-h-10 bg-primary-fixed hover:bg-primary text-on-primary-fixed hover:text-on-primary px-space-md rounded-lg font-label-md text-label-md flex items-center gap-1 transition-colors disabled:cursor-not-allowed"
+          >
+            <Icon name="add" className="text-[16px]" /> {t("Add")}
+          </button>
+        )}
       </div>
     </div>
   )
@@ -59,6 +72,7 @@ export default function Billing({ me, tenant }) {
   const [tableError, setTableError] = useState('')
   const [message, setMessage] = useState('')
   const [bill, setBill] = useState(null) // last saved bill, shown on the receipt
+  const [sheetOpen, setSheetOpen] = useState(false) // phones: cart opens as a sheet
 
   const [ready, setReady] = useState(false)
 
@@ -90,6 +104,7 @@ export default function Billing({ me, tenant }) {
   const lines = Object.entries(cart)
     .filter(([itemId, qty]) => qty > 0 && byId[itemId])
     .map(([itemId, qty]) => ({ item: byId[itemId], qty }))
+  const itemCount = lines.reduce((sum, l) => sum + l.qty, 0)
 
   // Totals shown on screen. The database recalculates them when the bill is saved.
   const subtotal = lines.reduce((sum, l) => sum + Number(l.item.price) * l.qty, 0)
@@ -117,14 +132,14 @@ export default function Billing({ me, tenant }) {
     setCart((c) => ({ ...c, [itemId]: (c[itemId] || 0) + 1 }))
   }, [])
 
-  function setQty(itemId, qty) {
+  const setQty = useCallback((itemId, qty) => {
     setCart((c) => {
       const next = { ...c }
       if (qty <= 0) delete next[itemId]
       else next[itemId] = qty
       return next
     })
-  }
+  }, [])
 
   function stockLabel(item) {
     const s = itemStock[item.id]
@@ -156,6 +171,7 @@ export default function Billing({ me, tenant }) {
     setBill({ ...draft, billNo: row.out_bill_no, total: Number(row.out_grand_total), when: new Date() })
     setCart({})
     setTable('')
+    setSheetOpen(false)
     setMessage(t("Bill #{no} saved", { no: row.out_bill_no }))
     load()
     setTimeout(() => window.print(), 300)
@@ -174,20 +190,141 @@ export default function Billing({ me, tenant }) {
 
   if (!ready) return <PageSkeleton variant="billing" />
 
+  // The cart. Shown in the right column on desktop and in the sheet on phones.
+  const cartBody = (
+    <>
+      <div className="p-space-md bg-surface-container-low/60 flex items-center justify-between">
+        <div className="flex items-center gap-space-xs bg-surface-container p-1 rounded-lg">
+          <button
+            onClick={() => setOrderType('dine_in')}
+            className={`px-space-md py-1 rounded-md font-label-md text-label-md transition-all ${orderType === 'dine_in' ? 'bg-surface-container-lowest text-on-surface shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}`}
+          >
+            {t("Dine-In")}
+          </button>
+          <button
+            onClick={() => setOrderType('takeaway')}
+            className={`px-space-md py-1 rounded-md font-label-md text-label-md transition-all ${orderType === 'takeaway' ? 'bg-surface-container-lowest text-on-surface shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}`}
+          >
+            {t("Takeaway")}
+          </button>
+        </div>
+        <span className="font-label-sm text-label-sm text-primary uppercase font-bold tracking-wider">{t("Active Cart")}</span>
+      </div>
+
+      {orderType === 'dine_in' && (
+        <div className="px-space-md pt-space-sm">
+          <input
+            value={table}
+            onChange={(e) => {
+              setTable(e.target.value)
+              setTableError('')
+            }}
+            placeholder={t("Table number (e.g. T-04 or 4)")}
+            className={`w-full bg-surface-container-low rounded-lg px-space-md py-space-xs font-body-md text-body-md focus:outline-none focus:bg-surface-container ${tableError ? 'ring-2 ring-error' : ''}`}
+          />
+          {tableError && <p className="text-sm text-error mt-1">{tableError}</p>}
+        </div>
+      )}
+
+      <div className="px-space-md py-space-xs bg-tertiary-fixed/30 flex items-center justify-between mt-space-sm">
+        <label className="flex items-center gap-space-xs cursor-pointer select-none">
+          <input type="checkbox" checked={deduct} onChange={(e) => setDeduct(e.target.checked)} className="w-4 h-4 rounded accent-primary" />
+          <span className="font-label-md text-label-md text-on-surface">{t("Deduct kitchen stock")}</span>
+        </label>
+        <span className={`font-label-sm text-label-sm px-2 py-0.5 rounded-full font-medium ${deduct ? 'bg-tertiary-container text-on-tertiary' : 'bg-surface-container-high text-secondary'}`}>
+          {deduct ? t('Auto-Sync On') : t('Auto-Sync Off')}
+        </span>
+      </div>
+
+      <div className="p-space-md flex flex-col gap-space-sm max-h-[340px] overflow-y-auto">
+        {lines.length === 0 && <p className="text-sm text-on-surface-variant">{t("Tap a dish to add it to the cart.")}</p>}
+        {lines.map((l) => (
+          <div key={l.item.id} className="flex items-center justify-between gap-space-xs p-space-xs bg-surface-container-low rounded-lg">
+            <div className="flex items-center gap-space-xs min-w-0 flex-1">
+              <span className="h-2 w-2 rounded-full bg-tertiary shrink-0" />
+              <div className="min-w-0 flex-1">
+                <p className="font-label-md text-label-md text-on-surface truncate">{l.item.name}</p>
+                <p className="font-body-sm text-body-sm text-on-surface-variant">{rupeesShort(l.item.price)} {t("each")}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-space-xs shrink-0">
+              <div className="flex items-center bg-surface-container-lowest rounded-lg p-0.5">
+                <button onClick={() => setQty(l.item.id, l.qty - 1)} aria-label={t("Remove one")} className="w-9 h-9 lg:w-7 lg:h-7 flex items-center justify-center rounded text-on-surface hover:bg-surface-container-high transition-colors">
+                  <Icon name="remove" className="text-[14px]" />
+                </button>
+                <span className="w-6 text-center font-label-md text-label-md text-on-surface">{l.qty}</span>
+                <button onClick={() => setQty(l.item.id, l.qty + 1)} aria-label={t("Add one")} className="w-9 h-9 lg:w-7 lg:h-7 flex items-center justify-center rounded text-on-surface hover:bg-surface-container-high transition-colors">
+                  <Icon name="add" className="text-[14px]" />
+                </button>
+              </div>
+              <span className="font-label-md text-label-md text-on-surface w-14 text-right">{rupeesShort(Number(l.item.price) * l.qty)}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-auto p-space-md bg-surface-container-low/40 flex flex-col gap-space-xs">
+        <div className="flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
+          <span>{t("Subtotal")}</span>
+          <span className="font-numeric-pos-md text-on-surface">{rupees(subtotal)}</span>
+        </div>
+        {tax > 0 && (
+          <div className="flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
+            <span>{t("Tax")}</span>
+            <span className="font-body-md text-body-md text-on-surface">{rupees(tax)}</span>
+          </div>
+        )}
+        <div className="flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
+          <span>{t("Round-off")}</span>
+          <span className="font-body-md text-body-md text-on-surface">{rupees(roundOff)}</span>
+        </div>
+        <div className="pt-space-xs mt-space-xs flex items-center justify-between">
+          <span className="font-headline-md text-headline-md text-on-surface">{t("Grand Total")}</span>
+          <span className="font-numeric-pos-lg text-numeric-pos-lg text-primary">{rupeesShort(grand)}</span>
+        </div>
+
+        <div className="pt-space-sm flex flex-col gap-1.5">
+          <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">{t("Payment Method")}</span>
+          <div className="grid grid-cols-3 gap-space-xs">
+            {PAYMENTS.map((p) => (
+              <button
+                key={p.value}
+                onClick={() => setPayment(p.value)}
+                className={`flex items-center justify-center gap-1 py-2.5 lg:py-2 px-space-xs rounded-lg font-label-md text-label-md transition-all ${payment === p.value ? 'bg-primary-container text-on-primary-container' : 'bg-surface-container-high text-on-surface hover:bg-surface-variant'}`}
+              >
+                <Icon name={p.icon} className="text-[16px]" />
+                {t(p.label)}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <button
+          onClick={generateBill}
+          disabled={busy || !draft}
+          className="mt-space-sm w-full py-3.5 px-space-md rounded-xl bg-primary hover:bg-primary-container text-on-primary font-headline-sm text-headline-sm flex items-center justify-center gap-space-sm shadow-md hover:shadow-lg active:scale-[0.99] transition-all disabled:opacity-50"
+        >
+          {busy ? <Spinner className="text-[24px]" /> : <Icon name="print" className="text-[24px]" />}
+          <span>{busy ? t("Saving...") : t("Generate & Print Bill ({amt})", { amt: rupeesShort(grand) })}</span>
+        </button>
+      </div>
+    </>
+  )
+
   return (
-    <section className="flex flex-col gap-space-lg">
+    <section className="flex flex-col gap-space-lg pb-28 lg:pb-0">
       {/* Page header */}
       <div className="flex flex-wrap items-center justify-between gap-space-md">
         <div className="flex items-center gap-space-md">
-          <div className="p-space-xs bg-primary-fixed rounded-xl flex items-center justify-center">
+          <div className="hidden md:flex p-space-xs bg-primary-fixed rounded-xl items-center justify-center">
             <Icon name="point_of_sale" className="text-primary text-[28px]" />
           </div>
           <div>
             <div className="flex items-center gap-space-xs">
-              <h1 className="font-headline-lg text-headline-lg text-on-surface tracking-tight">{t("Express Counter POS")}</h1>
-              <span className="bg-tertiary-fixed text-on-tertiary-fixed font-label-sm text-label-sm px-space-xs py-0.5 rounded-full uppercase tracking-wider">{t("Fast Lane")}</span>
+              <h1 className="font-headline-md md:font-headline-lg text-headline-md md:text-headline-lg text-on-surface tracking-tight">{t("Express Counter POS")}</h1>
+              <span className="hidden md:inline bg-tertiary-fixed text-on-tertiary-fixed font-label-sm text-label-sm px-space-xs py-0.5 rounded-full uppercase tracking-wider">{t("Fast Lane")}</span>
             </div>
-            <p className="font-body-sm text-body-sm text-on-surface-variant">{t("Live stock • 80mm thermal receipts")}</p>
+            <p className="hidden md:block font-body-sm text-body-sm text-on-surface-variant">{t("Live stock • 80mm thermal receipts")}</p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-space-sm bg-surface-container-lowest p-space-xs rounded-xl shadow-sm">
@@ -205,7 +342,7 @@ export default function Billing({ me, tenant }) {
             onClick={() => { setCart({}); setTable('') }}
             className="px-space-sm py-1 font-label-md text-label-md text-secondary hover:text-error transition-colors flex items-center gap-1"
           >
-            <Icon name="restart_alt" className="text-[16px]" /> Reset
+            <Icon name="restart_alt" className="text-[16px]" /> {t("Reset")}
           </button>
         </div>
       </div>
@@ -228,15 +365,15 @@ export default function Billing({ me, tenant }) {
             <div className="flex items-center gap-space-xs overflow-x-auto pb-1">
               <button
                 onClick={() => setCategory('all')}
-                className={`px-space-md py-1.5 rounded-lg font-label-md text-label-md whitespace-nowrap transition-all ${category === 'all' ? 'bg-primary text-on-primary shadow-sm' : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container-high'}`}
+                className={`px-space-md py-2 lg:py-1.5 rounded-lg font-label-md text-label-md whitespace-nowrap transition-all ${category === 'all' ? 'bg-primary text-on-primary shadow-sm' : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container-high'}`}
               >
-                All Items ({items.length})
+                {t("All Items")} ({items.length})
               </button>
               {categories.map((c) => (
                 <button
                   key={c.id}
                   onClick={() => setCategory(c.id)}
-                  className={`px-space-md py-1.5 rounded-lg font-label-md text-label-md whitespace-nowrap transition-all ${category === c.id ? 'bg-primary text-on-primary shadow-sm' : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container-high'}`}
+                  className={`px-space-md py-2 lg:py-1.5 rounded-lg font-label-md text-label-md whitespace-nowrap transition-all ${category === c.id ? 'bg-primary text-on-primary shadow-sm' : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container-high'}`}
                 >
                   {c.name}
                 </button>
@@ -244,7 +381,7 @@ export default function Billing({ me, tenant }) {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-space-sm">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-2 gap-space-sm">
             {visible.map((i) => (
               <ProductCard
                 key={i.id}
@@ -252,148 +389,36 @@ export default function Billing({ me, tenant }) {
                 out={outOfStock(i)}
                 stock={stockLabel(i)}
                 category={categoryName[i.category_id]}
+                qty={cart[i.id] || 0}
                 onAdd={addOne}
+                onQty={setQty}
               />
             ))}
             {visible.length === 0 && <p className="col-span-2 text-sm text-on-surface-variant">{t("No items. Add them in the Menu tab.")}</p>}
           </div>
         </section>
 
-        {/* Cart */}
-        <section className="lg:col-span-4 bg-surface-container-lowest rounded-xl shadow-sm flex flex-col overflow-hidden">
-          <div className="p-space-md bg-surface-container-low/60 flex items-center justify-between">
-            <div className="flex items-center gap-space-xs bg-surface-container p-1 rounded-lg">
-              <button
-                onClick={() => setOrderType('dine_in')}
-                className={`px-space-md py-1 rounded-md font-label-md text-label-md transition-all ${orderType === 'dine_in' ? 'bg-surface-container-lowest text-on-surface shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}`}
-              >
-                {t("Dine-In")}
-              </button>
-              <button
-                onClick={() => setOrderType('takeaway')}
-                className={`px-space-md py-1 rounded-md font-label-md text-label-md transition-all ${orderType === 'takeaway' ? 'bg-surface-container-lowest text-on-surface shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}`}
-              >
-                {t("Takeaway")}
-              </button>
-            </div>
-            <span className="font-label-sm text-label-sm text-primary uppercase font-bold tracking-wider">{t("Active Cart")}</span>
-          </div>
-
-          {orderType === 'dine_in' && (
-            <div className="px-space-md pt-space-sm">
-              <input
-                value={table}
-                onChange={(e) => {
-                  setTable(e.target.value)
-                  setTableError('')
-                }}
-                placeholder={t("Table number (e.g. T-04 or 4)")}
-                className={`w-full bg-surface-container-low rounded-lg px-space-md py-space-xs font-body-md text-body-md focus:outline-none focus:bg-surface-container ${tableError ? 'ring-2 ring-error' : ''}`}
-              />
-              {tableError && <p className="text-sm text-error mt-1">{tableError}</p>}
-            </div>
-          )}
-
-          <div className="px-space-md py-space-xs bg-tertiary-fixed/30 flex items-center justify-between mt-space-sm">
-            <label className="flex items-center gap-space-xs cursor-pointer select-none">
-              <input type="checkbox" checked={deduct} onChange={(e) => setDeduct(e.target.checked)} className="w-4 h-4 rounded accent-primary" />
-              <span className="font-label-md text-label-md text-on-surface">{t("Deduct kitchen stock")}</span>
-            </label>
-            <span className={`font-label-sm text-label-sm px-2 py-0.5 rounded-full font-medium ${deduct ? 'bg-tertiary-container text-on-tertiary' : 'bg-surface-container-high text-secondary'}`}>
-              {deduct ? 'Auto-Sync On' : 'Auto-Sync Off'}
-            </span>
-          </div>
-
-          <div className="p-space-md flex flex-col gap-space-sm max-h-[340px] overflow-y-auto">
-            {lines.length === 0 && <p className="text-sm text-on-surface-variant">{t("Tap a dish to add it to the cart.")}</p>}
-            {lines.map((l) => (
-              <div key={l.item.id} className="flex items-center justify-between gap-space-xs p-space-xs bg-surface-container-low rounded-lg">
-                <div className="flex items-center gap-space-xs min-w-0 flex-1">
-                  <span className="h-2 w-2 rounded-full bg-tertiary shrink-0" />
-                  <div className="min-w-0 flex-1">
-                    <p className="font-label-md text-label-md text-on-surface truncate">{l.item.name}</p>
-                    <p className="font-body-sm text-body-sm text-on-surface-variant">{rupeesShort(l.item.price)} each</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-space-xs shrink-0">
-                  <div className="flex items-center bg-surface-container-lowest rounded-lg p-0.5">
-                    <button onClick={() => setQty(l.item.id, l.qty - 1)} className="w-7 h-7 flex items-center justify-center rounded text-on-surface hover:bg-surface-container-high transition-colors">
-                      <Icon name="remove" className="text-[14px]" />
-                    </button>
-                    <span className="w-6 text-center font-label-md text-label-md text-on-surface">{l.qty}</span>
-                    <button onClick={() => setQty(l.item.id, l.qty + 1)} className="w-7 h-7 flex items-center justify-center rounded text-on-surface hover:bg-surface-container-high transition-colors">
-                      <Icon name="add" className="text-[14px]" />
-                    </button>
-                  </div>
-                  <span className="font-label-md text-label-md text-on-surface w-14 text-right">{rupeesShort(Number(l.item.price) * l.qty)}</span>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-auto p-space-md bg-surface-container-low/40 flex flex-col gap-space-xs">
-            <div className="flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
-              <span>{t("Subtotal")}</span>
-              <span className="font-numeric-pos-md text-on-surface">{rupees(subtotal)}</span>
-            </div>
-            {tax > 0 && (
-              <div className="flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
-                <span>{t("Tax")}</span>
-                <span className="font-body-md text-body-md text-on-surface">{rupees(tax)}</span>
-              </div>
-            )}
-            <div className="flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
-              <span>{t("Round-off")}</span>
-              <span className="font-body-md text-body-md text-on-surface">{rupees(roundOff)}</span>
-            </div>
-            <div className="pt-space-xs mt-space-xs flex items-center justify-between">
-              <span className="font-headline-md text-headline-md text-on-surface">{t("Grand Total")}</span>
-              <span className="font-numeric-pos-lg text-numeric-pos-lg text-primary">{rupeesShort(grand)}</span>
-            </div>
-
-            <div className="pt-space-sm flex flex-col gap-1.5">
-              <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">{t("Payment Method")}</span>
-              <div className="grid grid-cols-3 gap-space-xs">
-                {PAYMENTS.map((p) => (
-                  <button
-                    key={p.value}
-                    onClick={() => setPayment(p.value)}
-                    className={`flex items-center justify-center gap-1 py-2 px-space-xs rounded-lg font-label-md text-label-md transition-all ${payment === p.value ? 'bg-primary-container text-on-primary-container' : 'bg-surface-container-high text-on-surface hover:bg-surface-variant'}`}
-                  >
-                    <Icon name={p.icon} className="text-[16px]" />
-                    {t(p.label)}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <button
-              onClick={generateBill}
-              disabled={busy || !draft}
-              className="mt-space-sm w-full py-3.5 px-space-md rounded-xl bg-primary hover:bg-primary-container text-on-primary font-headline-sm text-headline-sm flex items-center justify-center gap-space-sm shadow-md hover:shadow-lg active:scale-[0.99] transition-all disabled:opacity-50"
-            >
-              {busy ? <Spinner className="text-[24px]" /> : <Icon name="print" className="text-[24px]" />}
-              <span>{busy ? t("Saving...") : t("Generate & Print Bill ({amt})", { amt: rupeesShort(grand) })}</span>
-            </button>
-          </div>
+        {/* Cart: desktop column */}
+        <section className="hidden lg:flex lg:col-span-4 bg-surface-container-lowest rounded-xl shadow-sm flex-col overflow-hidden">
+          {cartBody}
         </section>
 
-        {/* Receipt preview */}
-        <section className="lg:col-span-3 flex flex-col gap-space-sm">
+        {/* Receipt preview: desktop only (phones print from the cart sheet) */}
+        <section className="hidden lg:flex lg:col-span-3 flex-col gap-space-sm">
           <div className="bg-surface-container-lowest p-space-xs rounded-xl shadow-sm flex items-center justify-between gap-1 no-print">
             <button
               onClick={() => window.print()}
               disabled={!shown}
               className="flex-1 py-1.5 px-2 bg-primary-fixed hover:bg-primary text-on-primary-fixed hover:text-on-primary rounded-lg font-label-sm text-label-sm flex items-center justify-center gap-1 transition-colors disabled:opacity-50"
             >
-              <Icon name="print" className="text-[16px]" /> Print (Thermal)
+              <Icon name="print" className="text-[16px]" /> {t("Print (Thermal)")}
             </button>
             <button
               onClick={shareWhatsApp}
               disabled={!shown}
               className="flex-1 py-1.5 px-2 bg-surface-container-low hover:bg-surface-container-high text-on-surface rounded-lg font-label-sm text-label-sm flex items-center justify-center gap-1 transition-colors disabled:opacity-50"
             >
-              <Icon name="send" className="text-[16px]" /> WhatsApp
+              <Icon name="send" className="text-[16px]" /> {t("WhatsApp")}
             </button>
           </div>
           {shown ? (
@@ -405,6 +430,49 @@ export default function Billing({ me, tenant }) {
           )}
         </section>
       </div>
+
+      {/* Phones: cart bar above the footer */}
+      {itemCount > 0 && !sheetOpen && (
+        <div className="lg:hidden fixed inset-x-0 bottom-10 z-30 px-gutter pb-2 no-print">
+          <button
+            onClick={() => setSheetOpen(true)}
+            className="w-full flex items-center justify-between gap-space-sm bg-primary text-on-primary rounded-xl px-space-md py-3 shadow-lg active:scale-[0.99] transition-all"
+          >
+            <span className="flex items-center gap-2 font-label-lg text-label-lg">
+              <span className="bg-on-primary/20 rounded-lg px-2 py-0.5">{itemCount}</span>
+              {t("View cart")}
+            </span>
+            <span className="font-numeric-pos-md text-numeric-pos-md">{rupeesShort(grand)}</span>
+          </button>
+        </div>
+      )}
+
+      {/* Phones: cart sheet */}
+      {sheetOpen && (
+        <div className="lg:hidden fixed inset-0 z-50 bg-inverse-surface/60 flex items-end" onClick={() => setSheetOpen(false)}>
+          <div className="w-full max-h-[92dvh] bg-surface-container-lowest rounded-t-2xl shadow-2xl flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-space-md pt-space-sm pb-space-xs">
+              <h2 className="font-headline-sm text-headline-sm text-on-surface">{t("Active Cart")}</h2>
+              <button onClick={() => setSheetOpen(false)} aria-label={t("Close cart")} className="w-10 h-10 rounded-full bg-surface-container flex items-center justify-center text-on-surface-variant">
+                <Icon name="close" className="text-[20px]" />
+              </button>
+            </div>
+            <div className="overflow-y-auto flex flex-col">
+              {cartBody}
+              {shown && (
+                <div className="grid grid-cols-2 gap-space-xs p-space-md pt-0 no-print">
+                  <button onClick={() => window.print()} className="py-2.5 rounded-lg bg-primary-fixed text-on-primary-fixed font-label-md text-label-md flex items-center justify-center gap-1">
+                    <Icon name="print" className="text-[16px]" /> {t("Print (Thermal)")}
+                  </button>
+                  <button onClick={shareWhatsApp} className="py-2.5 rounded-lg bg-surface-container-low text-on-surface font-label-md text-label-md flex items-center justify-center gap-1">
+                    <Icon name="send" className="text-[16px]" /> {t("WhatsApp")}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   )
 }

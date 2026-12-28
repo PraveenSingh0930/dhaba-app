@@ -122,43 +122,43 @@ export default function Inventory({ me, tenant }) {
 
       {/* Summary */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-space-md">
-        <div className="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex items-center justify-between">
+        <div className="bg-surface-container-lowest p-space-sm sm:p-space-md rounded-xl shadow-sm flex items-center justify-between">
           <div className="flex flex-col">
             <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">{t("Total Items")}</span>
             <span className="font-numeric-pos-lg text-numeric-pos-lg text-on-surface leading-none mt-space-xs">{counts.all}</span>
             <span className="font-body-sm text-body-sm text-secondary mt-1">{t("Active ingredients")}</span>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-surface-container flex items-center justify-center text-secondary">
+          <div className="max-sm:hidden w-12 h-12 rounded-xl bg-surface-container flex items-center justify-center text-secondary">
             <Icon name="inventory_2" className="text-[24px]" />
           </div>
         </div>
-        <div className="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex items-center justify-between">
+        <div className="bg-surface-container-lowest p-space-sm sm:p-space-md rounded-xl shadow-sm flex items-center justify-between">
           <div className="flex flex-col">
             <span className="font-label-sm text-label-sm text-tertiary uppercase tracking-wider font-bold">{t("In Stock")}</span>
             <span className="font-numeric-pos-lg text-numeric-pos-lg text-tertiary leading-none mt-space-xs">{counts.in}</span>
             <span className="font-body-sm text-body-sm text-tertiary mt-1">{t("Above alert level")}</span>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-tertiary-fixed/30 flex items-center justify-center text-tertiary">
+          <div className="max-sm:hidden w-12 h-12 rounded-xl bg-tertiary-fixed/30 flex items-center justify-center text-tertiary">
             <Icon name="check_circle" className="text-[24px]" />
           </div>
         </div>
-        <div className="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex items-center justify-between">
+        <div className="bg-surface-container-lowest p-space-sm sm:p-space-md rounded-xl shadow-sm flex items-center justify-between">
           <div className="flex flex-col">
             <span className="font-label-sm text-label-sm text-primary uppercase tracking-wider font-bold">{t("Low Stock")}</span>
             <span className="font-numeric-pos-lg text-numeric-pos-lg text-primary leading-none mt-space-xs">{counts.low}</span>
             <span className="font-body-sm text-body-sm text-primary mt-1">{t("Refill soon")}</span>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-primary-fixed flex items-center justify-center text-primary">
+          <div className="max-sm:hidden w-12 h-12 rounded-xl bg-primary-fixed flex items-center justify-center text-primary">
             <Icon name="warning" className="text-[24px]" />
           </div>
         </div>
-        <div className="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex items-center justify-between">
+        <div className="bg-surface-container-lowest p-space-sm sm:p-space-md rounded-xl shadow-sm flex items-center justify-between">
           <div className="flex flex-col">
             <span className="font-label-sm text-label-sm text-error uppercase tracking-wider font-bold">{t("Negative Stock")}</span>
             <span className="font-numeric-pos-lg text-numeric-pos-lg text-error leading-none mt-space-xs">{counts.negative}</span>
             <span className="font-body-sm text-body-sm text-error mt-1">{t("Needs a count")}</span>
           </div>
-          <div className="w-12 h-12 rounded-xl bg-error-container flex items-center justify-center text-error">
+          <div className="max-sm:hidden w-12 h-12 rounded-xl bg-error-container flex items-center justify-center text-error">
             <Icon name="crisis_alert" className="text-[24px]" />
           </div>
         </div>
@@ -202,7 +202,7 @@ export default function Inventory({ me, tenant }) {
         <div className="flex items-center gap-space-sm w-full lg:w-auto justify-end">
           <button onClick={exportSheet} className="flex items-center gap-space-xs bg-surface-container text-on-surface font-label-lg text-label-lg px-space-md py-2.5 rounded-lg hover:bg-surface-container-high transition-all">
             <Icon name="download" className="text-[20px]" />
-            <span>{t("Export Sheet")}</span>
+            <span className="max-sm:hidden">{t("Export Sheet")}</span>
           </button>
           {canEdit && (
             <button onClick={() => setAdding(true)} className="flex items-center gap-space-xs bg-primary text-on-primary font-label-lg text-label-lg px-space-lg py-2.5 rounded-lg shadow-md hover:bg-primary-container transition-transform active:scale-95">
@@ -213,8 +213,59 @@ export default function Inventory({ me, tenant }) {
         </div>
       </div>
 
-      {/* Table */}
-      <div className="bg-surface-container-lowest rounded-xl shadow-sm overflow-hidden">
+      {/* Phone: one card per ingredient */}
+      <div className="md:hidden flex flex-col gap-space-sm">
+        {shown.length === 0 && <p className="px-1 text-on-surface-variant">{t("No items match.")}</p>}
+        {shown.map((i) => {
+          const s = statusOf(i)
+          const p = pill[s]
+          const tone = s === 'negative' ? 'border-l-4 border-error' : s === 'low' ? 'border-l-4 border-primary' : 'border-l-4 border-transparent'
+          const balanceTone = s === 'negative' ? 'text-error' : s === 'low' ? 'text-primary' : 'text-on-surface'
+          return (
+            <div key={i.id} className={`bg-surface-container-lowest rounded-xl shadow-sm p-space-md ${tone} ${i.is_active ? '' : 'opacity-50'}`}>
+              <div className="flex items-start justify-between gap-space-sm">
+                <div className="min-w-0">
+                  <p className="font-headline-sm text-headline-sm text-on-surface truncate">{i.name}</p>
+                  <p className="font-body-sm text-body-sm text-on-surface-variant">{t("Alert at")} {fmtQty(i.low_threshold)} {i.unit}</p>
+                </div>
+                <span className={`shrink-0 inline-flex items-center gap-1 px-space-sm py-0.5 rounded-full font-label-sm text-label-sm font-bold ${p.cls}`}>
+                  {p.dot && <span className="w-1.5 h-1.5 rounded-full bg-error" />}
+                  {s === 'low' ? t("Low Stock") : p.label}
+                </span>
+              </div>
+              <div className="mt-space-sm flex items-end justify-between gap-space-sm">
+                <div className="min-w-0">
+                  <p className="font-label-sm text-label-sm text-secondary uppercase tracking-wider">{t("Current balance")}</p>
+                  <p className={`font-numeric-pos-lg text-numeric-pos-lg leading-tight ${balanceTone}`}>{fmtQty(i.current_qty)} {i.unit}</p>
+                </div>
+                {canEdit && (
+                  <div className="flex items-center gap-space-xs shrink-0">
+                    {i.is_active && (
+                      <button
+                        onClick={() => setAdjusting({ item: i, type: 'purchase' })}
+                        className="min-h-10 bg-primary text-on-primary font-label-md text-label-md px-space-md py-2 rounded-lg shadow-sm"
+                      >
+                        {t("Receive Stock")}
+                      </button>
+                    )}
+                    <button
+                      onClick={() => removeIngredient(i)}
+                      disabled={deletingId !== null}
+                      aria-label={t("Delete ingredient")}
+                      className="w-10 h-10 rounded-lg flex items-center justify-center text-error hover:bg-error-container disabled:opacity-50"
+                    >
+                      {deletingId === i.id ? <Spinner /> : <Icon name="delete" className="text-[18px]" />}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+
+      {/* Desktop table */}
+      <div className="hidden md:block bg-surface-container-lowest rounded-xl shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left">
             <thead>
@@ -324,8 +375,8 @@ export default function Inventory({ me, tenant }) {
 
 function Modal({ children, onClose }) {
   return (
-    <div className="fixed inset-0 z-50 bg-inverse-surface/60 backdrop-blur-sm flex items-center justify-center p-space-sm md:p-space-lg overflow-y-auto" onClick={onClose}>
-      <div className="relative w-full max-w-2xl bg-surface-container-lowest rounded-xl shadow-2xl overflow-hidden my-auto" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 bg-inverse-surface/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-space-lg overflow-y-auto" onClick={onClose}>
+      <div className="relative w-full max-w-2xl bg-surface-container-lowest rounded-t-2xl sm:rounded-xl shadow-2xl overflow-hidden my-auto" onClick={(e) => e.stopPropagation()}>
         <div className="h-2 w-full bg-primary" />
         {children}
       </div>
@@ -335,9 +386,9 @@ function Modal({ children, onClose }) {
 
 function ModalHeader({ icon, title, subtitle, onClose }) {
   return (
-    <div className="px-space-xl pt-space-lg pb-space-sm flex items-start justify-between">
+    <div className="px-space-md sm:px-space-xl pt-space-md sm:pt-space-lg pb-space-sm flex items-start justify-between gap-space-sm">
       <div className="flex items-center gap-space-md">
-        <div className="w-12 h-12 rounded-xl bg-primary-fixed flex items-center justify-center text-primary shrink-0">
+        <div className="max-sm:hidden w-12 h-12 rounded-xl bg-primary-fixed flex items-center justify-center text-primary shrink-0">
           <Icon name={icon} className="text-[28px]" />
         </div>
         <div className="flex flex-col">
@@ -395,7 +446,7 @@ function AddItemModal({ onClose, onSaved, tenantId }) {
   return (
     <Modal onClose={onClose}>
       <ModalHeader icon="post_add" title={t("Add New Inventory Item")} subtitle={t("Add an ingredient or raw material to track.")} onClose={onClose} />
-      <form onSubmit={save} className="px-space-xl py-space-md flex flex-col gap-space-md">
+      <form onSubmit={save} className="px-space-md sm:px-space-xl py-space-md flex flex-col gap-space-md">
         <div className="flex flex-col gap-1.5">
           <label className="font-label-lg text-label-lg text-on-surface flex items-center justify-between">
             <span>{t("Item name")}</span>
@@ -500,7 +551,7 @@ function AdjustModal({ item, initialType, onClose, onSaved, tenantId }) {
   return (
     <Modal onClose={onClose}>
       <ModalHeader icon="inventory_2" title={t("Update Stock: {name}", { name: item.name })} subtitle={t("Current: {qty} {unit}", { qty: fmtQty(current), unit: item.unit })} onClose={onClose} />
-      <form onSubmit={save} className="px-space-xl py-space-md flex flex-col gap-space-md">
+      <form onSubmit={save} className="px-space-md sm:px-space-xl py-space-md flex flex-col gap-space-md">
         <div className="flex flex-col gap-1.5">
           <label className="font-label-lg text-label-lg text-on-surface">{t("Action")}</label>
           <div className="grid grid-cols-3 gap-space-xs">

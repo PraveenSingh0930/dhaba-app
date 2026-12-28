@@ -23,6 +23,7 @@ export default function Menu({ me, tenant }) {
   const editable = canManageMenu(me.role)
   const [categories, setCategories] = useState([])
   const [items, setItems] = useState([])
+  const [units, setUnits] = useState([])
   const [filter, setFilter] = useState('all')
   const [form, setForm] = useState(null) // null = closed, object = open (new or edit)
   const [showImport, setShowImport] = useState(false)
@@ -35,13 +36,15 @@ export default function Menu({ me, tenant }) {
   const [ready, setReady] = useState(false)
 
   async function load() {
-    const [cats, its] = await Promise.all([
+    const [cats, its, uns] = await Promise.all([
       supabase.from('categories').select('id, name, sort_order, is_active').eq('tenant_id', tenant.id).order('sort_order').order('name'),
       supabase.from('menu_items').select('id, category_id, name, price, tax_percent, unit, is_active').eq('tenant_id', tenant.id).order('name'),
+      supabase.from('units').select('code, label, family').order('family').order('code'),
     ])
-    if (cats.error || its.error) return fail(cats.error || its.error)
+    if (cats.error || its.error || uns.error) return fail(cats.error || its.error || uns.error)
     setCategories(cats.data)
     setItems(its.data)
+    setUnits(uns.data)
   }
 
   useEffect(() => {
@@ -338,7 +341,10 @@ export default function Menu({ me, tenant }) {
             </label>
             <label className={labelClass}>
               {t("Unit")}
-              <input value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} className={fieldClass} />
+              <select value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} className={fieldClass}>
+                {units.map((u) => <option key={u.code} value={u.code}>{u.label}</option>)}
+                {form.unit && !units.some((u) => u.code === form.unit) && <option value={form.unit}>{form.unit}</option>}
+              </select>
             </label>
             <label className="flex items-center gap-2 font-body-md text-body-md text-on-surface sm:col-span-2">
               <input type="checkbox" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} />
