@@ -5,7 +5,7 @@ import Spinner from '../components/Spinner'
 import SmartImage from '../components/SmartImage'
 import { useToastError } from '../lib/toast'
 import { t } from '../lib/i18n'
-import TelegramSettings from '../components/TelegramSettings'
+import { ShopTelegramChats } from '../components/TelegramSettings'
 
 const field = 'bg-surface-container-low rounded-lg px-space-md py-space-sm font-body-md text-body-md text-on-surface focus:outline-none w-full'
 const label = 'flex flex-col gap-1 font-label-md text-label-md text-on-surface-variant'
@@ -131,7 +131,7 @@ export default function Settings({ tenant, onSaved }) {
         </div>
       </form>
     </section>
-    <TelegramSettings tenant={tenant} />
+    <ShopTelegramChats tenant={tenant} />
     </>
   )
 }

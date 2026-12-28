@@ -177,7 +177,7 @@ export default function ShopApp({ slug, page }) {
       {active === 'inventory' && <Inventory me={me} tenant={shop} />}
       {active === 'dashboard' && <Dashboard onNavigate={go} tenant={shop} />}
       {active === 'menu' && <Menu me={me} tenant={shop} />}
-      {active === 'reports' && <Reports tenant={shop} />}
+      {active === 'reports' && <Reports tenant={shop} me={me} />}
       {active === 'users' && <Users me={me} tenant={shop} />}
       {active === 'settings' && (
         <Settings

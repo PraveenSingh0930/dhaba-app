@@ -1,44 +1,54 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { useAuth } from '../lib/auth'
 import Icon from './Icon'
 import Spinner from './Spinner'
 import { useToastError } from '../lib/toast'
 import { t } from '../lib/i18n'
 
-// Connect this shop to a Telegram chat for low-stock and cash-shortage alerts (Admin only)
-export default function TelegramSettings({ tenant }) {
-  const [info, setInfo] = useState(null) // { telegram_chat_id, telegram_chat_title }
+// Each person connects their own Telegram chat and picks which alerts they get.
+// Admins can also get cash shortages. Managers get low-stock alerts only.
+export function MyTelegramAlerts({ tenant, isAdmin }) {
+  const { profile } = useAuth()
+  const [mine, setMine] = useState(undefined) // undefined = loading, null = not connected
+  const [stock, setStock] = useState(true)
+  const [cash, setCash] = useState(isAdmin)
   const [busy, setBusy] = useState(false)
   const [waiting, setWaiting] = useState(false)
   const [, setError] = useToastError()
 
-  async function readInfo() {
+  async function readMine() {
     const { data, error } = await supabase
-      .from('tenants')
-      .select('telegram_chat_id, telegram_chat_title')
-      .eq('id', tenant.id)
-      .single()
-    if (error) return null
-    return data
+      .from('telegram_subscriptions')
+      .select('chat_title, chat_id, alert_stock, alert_cash')
+      .eq('tenant_id', tenant.id)
+      .eq('user_id', profile.id)
+      .maybeSingle()
+    return error ? undefined : data
   }
 
   useEffect(() => {
     let cancelled = false
-    readInfo().then((data) => {
-      if (!cancelled && data) setInfo(data)
+    readMine().then((data) => {
+      if (cancelled || data === undefined) return
+      setMine(data?.chat_id ? data : null)
+      if (data) {
+        setStock(data.alert_stock)
+        setCash(isAdmin && data.alert_cash)
+      }
     })
     return () => {
       cancelled = true
     }
-  }, [tenant.id])
+  }, [tenant.id, profile.id])
 
-  // After "Connect", wait (up to 3 minutes) for the person to tap Start in Telegram
+  // After "Connect", wait up to 3 minutes for the person to tap Start in Telegram
   useEffect(() => {
     if (!waiting) return
     const timer = setInterval(async () => {
-      const data = await readInfo()
-      if (data?.telegram_chat_id) {
-        setInfo(data)
+      const data = await readMine()
+      if (data?.chat_id) {
+        setMine(data)
         setWaiting(false)
       }
     }, 3000)
@@ -51,58 +61,166 @@ export default function TelegramSettings({ tenant }) {
 
   async function connect() {
     setError('')
+    if (!stock && !cash) return setError(t('Choose at least one kind of alert.'))
     setBusy(true)
-    const { data, error } = await supabase.functions.invoke('telegram-connect', { body: { tenant_id: tenant.id } })
+    const { data, error } = await supabase.functions.invoke('telegram-connect', {
+      body: { tenant_id: tenant.id, stock, cash },
+    })
     setBusy(false)
     if (error || data?.error) return setError(data?.error || error?.message || t('Could not start Telegram setup.'))
     window.open(data.link, '_blank', 'noopener')
     setWaiting(true)
   }
 
-  async function disconnect() {
-    if (!window.confirm(t('Stop sending alerts to this chat?'))) return
+  async function save() {
     setError('')
+    if (!stock && !cash) return setError(t('Choose at least one kind of alert.'))
     setBusy(true)
-    const { error } = await supabase.rpc('disconnect_telegram', { p_tenant: tenant.id })
+    const { error } = await supabase.rpc('set_telegram_alerts', {
+      p_tenant: tenant.id,
+      p_stock: stock,
+      p_cash: isAdmin && cash,
+    })
     setBusy(false)
     if (error) return setError(error.message)
-    setInfo({ telegram_chat_id: null, telegram_chat_title: null })
+    setMine((m) => (m ? { ...m, alert_stock: stock, alert_cash: isAdmin && cash } : m))
   }
 
-  const connected = !!info?.telegram_chat_id
+  async function disconnect() {
+    if (!window.confirm(t('Stop sending Telegram alerts to your chat?'))) return
+    setError('')
+    setBusy(true)
+    const { error } = await supabase.rpc('remove_my_telegram', { p_tenant: tenant.id })
+    setBusy(false)
+    if (error) return setError(error.message)
+    setMine(null)
+  }
+
+  const connected = !!mine
+  const toggle = 'flex items-center gap-2 font-body-md text-body-md text-on-surface'
 
   return (
     <section className="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col gap-space-md">
       <div className="flex items-center gap-2">
         <Icon name="notifications_active" className="text-primary" />
-        <h2 className="font-headline-md text-headline-md text-on-surface">{t('Telegram alerts')}</h2>
+        <h2 className="font-headline-md text-headline-md text-on-surface">{t('My Telegram alerts')}</h2>
       </div>
       <p className="font-body-md text-body-md text-on-surface-variant">
-        {t('Low-stock items and cash shortages are sent to this chat as soon as they happen.')}
+        {t('Get alerts in your own Telegram chat. Only you see your chat.')}
       </p>
-      <div className="flex flex-wrap items-center justify-between gap-space-md bg-surface-container-low rounded-lg p-space-md">
-        <span className="font-body-md text-body-md text-on-surface">
-          {connected
-            ? t('Connected to {chat}', { chat: info.telegram_chat_title || t('Telegram chat') })
-            : waiting
-              ? t('Waiting for you to tap Start in Telegram...')
-              : t('Not connected')}
-        </span>
-        {connected ? (
-          <button onClick={disconnect} disabled={busy} className="inline-flex items-center gap-2 px-space-md py-2 rounded-lg border border-outline-variant text-on-surface font-label-lg text-label-lg hover:bg-surface-container disabled:opacity-60">
-            {busy && <Spinner />}
-            {t('Disconnect')}
-          </button>
-        ) : (
-          <button onClick={connect} disabled={busy || waiting} className="inline-flex items-center gap-2 px-space-lg py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg hover:bg-primary-container disabled:opacity-60">
-            {busy && <Spinner />}
-            {t('Connect Telegram')}
-          </button>
-        )}
+
+      {mine === undefined ? (
+        <Spinner />
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-space-md bg-surface-container-low rounded-lg p-space-md">
+            <span className="font-body-md text-body-md text-on-surface">
+              {connected
+                ? t('Connected to {chat}', { chat: mine.chat_title || t('Telegram chat') })
+                : waiting
+                  ? t('Waiting for you to tap Start in Telegram...')
+                  : t('Not connected')}
+            </span>
+          </div>
+
+          <div className="flex flex-col gap-space-sm">
+            <label className={toggle}>
+              <input type="checkbox" checked={stock} onChange={(e) => setStock(e.target.checked)} className="w-4 h-4" />
+              {t('Low-stock alerts')}
+            </label>
+            {isAdmin && (
+              <label className={toggle}>
+                <input type="checkbox" checked={cash} onChange={(e) => setCash(e.target.checked)} className="w-4 h-4" />
+                {t('Cash shortage alerts')}
+              </label>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-space-sm justify-end">
+            {connected ? (
+              <>
+                <button onClick={disconnect} disabled={busy} className="inline-flex items-center gap-2 px-space-md py-2 rounded-lg border border-outline-variant text-on-surface font-label-lg text-label-lg hover:bg-surface-container disabled:opacity-60">
+                  {t('Disconnect')}
+                </button>
+                <button onClick={save} disabled={busy} className="inline-flex items-center gap-2 px-space-lg py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg hover:bg-primary-container disabled:opacity-60">
+                  {busy && <Spinner />}
+                  {t('Save alert choices')}
+                </button>
+              </>
+            ) : (
+              <button onClick={connect} disabled={busy || waiting} className="inline-flex items-center gap-2 px-space-lg py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg hover:bg-primary-container disabled:opacity-60">
+                {busy && <Spinner />}
+                {t('Connect Telegram')}
+              </button>
+            )}
+          </div>
+          <p className="font-body-sm text-body-sm text-on-surface-variant">
+            {t('Tap Connect Telegram, then tap Start in the chat that opens. Use a private chat, or a group you trust.')}
+          </p>
+        </>
+      )}
+    </section>
+  )
+}
+
+// Admin view in Settings: every chat connected to this shop, with a remove button
+export function ShopTelegramChats({ tenant }) {
+  const [rows, setRows] = useState(null)
+  const [busyId, setBusyId] = useState(null)
+  const [, setError] = useToastError()
+
+  async function load() {
+    const { data, error } = await supabase
+      .from('telegram_subscriptions')
+      .select('id, chat_title, alert_stock, alert_cash, user_id, profiles(full_name)')
+      .eq('tenant_id', tenant.id)
+      .not('chat_id', 'is', null)
+      .order('created_at')
+    if (error) return setError(error.message)
+    setRows(data)
+  }
+
+  useEffect(() => {
+    load()
+  }, [tenant.id])
+
+  async function remove(row) {
+    if (!window.confirm(t('Remove this chat from alerts?'))) return
+    setBusyId(row.id)
+    const { error } = await supabase.rpc('remove_telegram_subscription', { p_id: row.id })
+    setBusyId(null)
+    if (error) return setError(error.message)
+    load()
+  }
+
+  return (
+    <section className="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col gap-space-md">
+      <div className="flex items-center gap-2">
+        <Icon name="notifications_active" className="text-primary" />
+        <h2 className="font-headline-md text-headline-md text-on-surface">{t('Telegram alert chats')}</h2>
       </div>
-      <p className="font-body-sm text-body-sm text-on-surface-variant">
-        {t('Tap Connect Telegram, then tap Start in the chat that opens. Anyone in a group chat can use the link, so use a private chat or a group you trust.')}
-      </p>
+      {rows === null ? (
+        <Spinner />
+      ) : rows.length === 0 ? (
+        <p className="font-body-md text-body-md text-on-surface-variant">{t('No chats connected yet. Admins and Managers connect their own from Reports.')}</p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-surface-container">
+          {rows.map((r) => (
+            <li key={r.id} className="flex flex-wrap items-center justify-between gap-space-sm py-space-sm">
+              <div className="flex flex-col">
+                <span className="font-body-md text-body-md text-on-surface">{r.user_id ? r.profiles?.full_name || t('Staff') : t('Shared shop chat')}</span>
+                <span className="font-body-sm text-body-sm text-on-surface-variant">
+                  {r.chat_title || t('Telegram chat')} · {r.alert_cash ? t('Low stock and cash') : t('Low stock only')}
+                </span>
+              </div>
+              <button onClick={() => remove(r)} disabled={busyId === r.id} className="inline-flex items-center gap-2 px-space-md py-2 rounded-lg border border-outline-variant text-on-surface font-label-lg text-label-lg hover:bg-surface-container disabled:opacity-60">
+                {busyId === r.id && <Spinner />}
+                {t('Remove')}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   )
 }

@@ -6,6 +6,7 @@ import { PageSkeleton } from '../components/Skeleton'
 import { useToastError } from '../lib/toast'
 import { rupees, qty as fmtQty, localDate, startOfLocalDay, endOfLocalDay, dateTime } from '../lib/format'
 import { t } from '../lib/i18n'
+import { MyTelegramAlerts } from '../components/TelegramSettings'
 
 const RANGES = [
   { id: 'today', label: 'Today', daysBack: 0 },
@@ -15,7 +16,7 @@ const RANGES = [
 
 // Admin and Manager only (the database enforces this too). Shows food cost, profit per dish,
 // wastage value, and the daily cash reconciliation.
-export default function Reports({ tenant }) {
+export default function Reports({ tenant, me }) {
   const [range, setRange] = useState('7')
   const [data, setData] = useState(null)
   const [ready, setReady] = useState(false)
@@ -323,6 +324,8 @@ export default function Reports({ tenant }) {
           </div>
         )}
       </section>
+
+      <MyTelegramAlerts tenant={tenant} isAdmin={me.role === 'admin'} />
     </div>
   )
 }
