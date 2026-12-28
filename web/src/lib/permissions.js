@@ -21,3 +21,6 @@ export function canEditProfile(me, target) {
   if (me.role === 'admin') return ['manager', 'employee'].includes(target.role)
   return false
 }
+
+// SuperAdmin, Admin and Manager can change the menu; Employees only view it
+export const canManageMenu = (role) => ['superadmin', 'admin', 'manager'].includes(role)

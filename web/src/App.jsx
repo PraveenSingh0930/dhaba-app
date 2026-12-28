@@ -4,6 +4,7 @@ import { supabase } from './lib/supabase'
 import { ROLE_LABELS, canManageUsers } from './lib/permissions'
 import Login from './pages/Login'
 import Users from './pages/Users'
+import Menu from './pages/Menu'
 
 function App() {
   const { session, profile, loading, signOut } = useAuth()
@@ -27,6 +28,12 @@ function App() {
     )
   }
 
+  const tabs = [
+    { id: 'home', label: 'Home' },
+    { id: 'menu', label: 'Menu' },
+    ...(canManageUsers(profile.role) ? [{ id: 'users', label: 'Users' }] : []),
+  ]
+
   return (
     <div className="min-h-screen bg-amber-50">
       <header className="bg-amber-800 text-white px-6 py-3 flex items-center justify-between">
@@ -37,15 +44,17 @@ function App() {
         </div>
       </header>
       <nav className="bg-white border-b px-6 flex gap-4">
-        <button onClick={() => setPage('home')} className={`py-3 ${page === 'home' ? 'font-semibold border-b-2 border-amber-700' : ''}`}>Home</button>
-        {canManageUsers(profile.role) && (
-          <button onClick={() => setPage('users')} className={`py-3 ${page === 'users' ? 'font-semibold border-b-2 border-amber-700' : ''}`}>Users</button>
-        )}
+        {tabs.map((t) => (
+          <button key={t.id} onClick={() => setPage(t.id)}
+            className={`py-3 ${page === t.id ? 'font-semibold border-b-2 border-amber-700' : ''}`}>
+            {t.label}
+          </button>
+        ))}
       </nav>
       <main className="p-6">
-        {page === 'users' && canManageUsers(profile.role) ? (
-          <Users me={profile} />
-        ) : (
+        {page === 'users' && canManageUsers(profile.role) && <Users me={profile} />}
+        {page === 'menu' && <Menu me={profile} />}
+        {page === 'home' && (
           <p className="text-gray-700">Welcome, {profile.full_name || 'there'}. Billing and inventory screens arrive in later phases.</p>
         )}
       </main>
