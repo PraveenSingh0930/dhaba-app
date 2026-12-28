@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { supabase } from '../lib/supabase'
 import Icon from '../components/Icon'
+import Spinner from '../components/Spinner'
 
 const field = 'bg-surface-container-low rounded-lg px-space-md py-space-sm font-body-md text-body-md text-on-surface focus:outline-none w-full'
 const label = 'flex flex-col gap-1 font-label-md text-label-md text-on-surface-variant'
@@ -16,6 +17,7 @@ export default function Settings({ tenant, onSaved }) {
     logo_url: tenant.logo_url ?? '',
   })
   const [busy, setBusy] = useState(false)
+  const [uploading, setUploading] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
 
@@ -29,7 +31,9 @@ export default function Settings({ tenant, onSaved }) {
     setError('')
     const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg'
     const path = `${tenant.id}/logo-${Date.now()}.${ext}`
+    setUploading(true)
     const { error: upError } = await supabase.storage.from('logos').upload(path, file, { contentType: file.type, upsert: false })
+    setUploading(false)
     setBusy(false)
     if (upError) return setError(upError.message)
     const { data } = supabase.storage.from('logos').getPublicUrl(path)
@@ -106,8 +110,8 @@ export default function Settings({ tenant, onSaved }) {
             </div>
           )}
           <div className="flex flex-col gap-1">
-            <label className="inline-flex items-center gap-2 px-space-md py-2 rounded-lg bg-surface-container text-on-surface font-label-lg text-label-lg cursor-pointer hover:bg-surface-container-high">
-              <Icon name="upload" className="text-[18px]" />
+            <label className={`inline-flex items-center gap-2 px-space-md py-2 rounded-lg bg-surface-container text-on-surface font-label-lg text-label-lg cursor-pointer hover:bg-surface-container-high ${uploading ? 'opacity-60 pointer-events-none' : ''}`}>
+              {uploading ? <Spinner /> : <Icon name="upload" className="text-[18px]" />}
               Upload logo
               <input type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadLogo} className="hidden" />
             </label>
@@ -116,7 +120,8 @@ export default function Settings({ tenant, onSaved }) {
         </div>
 
         <div className="sm:col-span-2 flex justify-end">
-          <button disabled={busy} className="px-space-lg py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg hover:bg-primary-container disabled:opacity-50">
+          <button disabled={busy || uploading} className="inline-flex items-center gap-2 px-space-lg py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg hover:bg-primary-container disabled:opacity-50">
+            {busy && <Spinner />}
             {busy ? 'Saving...' : 'Save settings'}
           </button>
         </div>

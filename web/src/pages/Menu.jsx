@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { usePending } from '../lib/usePending'
+import Spinner from '../components/Spinner'
 import { canManageMenu } from '../lib/permissions'
 import { rupees } from '../lib/format'
 import Icon from '../components/Icon'
@@ -25,6 +27,7 @@ export default function Menu({ me, tenant }) {
   const [csv, setCsv] = useState('')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const [pending, run] = usePending()
 
   async function load() {
     const [cats, its] = await Promise.all([
@@ -214,26 +217,27 @@ export default function Menu({ me, tenant }) {
               />
               {editable && (
                 <button
-                  onClick={() => toggleCategory(c)}
+                  onClick={() => run(`cat-${c.id}`, () => toggleCategory(c))}
+                  disabled={!!pending}
                   title={c.is_active ? 'Hide category' : 'Show category'}
-                  className="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container"
+                  className="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container disabled:opacity-50"
                 >
-                  <Icon name={c.is_active ? 'visibility' : 'visibility_off'} className="text-[18px]" />
+                  {pending === `cat-${c.id}` ? <Spinner /> : <Icon name={c.is_active ? 'visibility' : 'visibility_off'} className="text-[18px]" />}
                 </button>
               )}
             </div>
           ))}
         </div>
         {editable && (
-          <form onSubmit={addCategory} className="flex flex-wrap gap-space-sm">
+          <form onSubmit={(e) => run('add-cat', () => addCategory(e))} className="flex flex-wrap gap-space-sm">
             <input
               value={newCategory}
               onChange={(e) => setNewCategory(e.target.value)}
               placeholder="New category name"
               className={`${fieldClass} max-w-xs`}
             />
-            <button className={btnSecondary}>
-              <Icon name="create_new_folder" className="text-[20px]" /> Add category
+            <button disabled={!!pending} className={btnSecondary}>
+              {pending === 'add-cat' ? <Spinner /> : <Icon name="create_new_folder" className="text-[20px]" />} Add category
             </button>
           </form>
         )}
@@ -286,11 +290,12 @@ export default function Menu({ me, tenant }) {
                       <Icon name="edit" className="text-[20px]" />
                     </button>
                     <button
-                      onClick={() => toggleItem(i)}
+                      onClick={() => run(`item-${i.id}`, () => toggleItem(i))}
+                      disabled={!!pending}
                       title={i.is_active ? 'Hide from billing' : 'Show on billing'}
-                      className="p-2 rounded-lg text-on-surface-variant hover:bg-surface-container"
+                      className="p-2 rounded-lg text-on-surface-variant hover:bg-surface-container disabled:opacity-50"
                     >
-                      <Icon name={i.is_active ? 'visibility_off' : 'visibility'} className="text-[20px]" />
+                      {pending === `item-${i.id}` ? <Spinner className="text-[20px]" /> : <Icon name={i.is_active ? 'visibility_off' : 'visibility'} className="text-[20px]" />}
                     </button>
                   </div>
                 )}
@@ -303,7 +308,7 @@ export default function Menu({ me, tenant }) {
       {/* Add / edit item dialog */}
       {form && (
         <Dialog title={form.id ? 'Edit item' : 'Add item'} onClose={() => setForm(null)}>
-          <form onSubmit={saveItem} className="grid gap-space-md sm:grid-cols-2">
+          <form onSubmit={(e) => run('save-item', () => saveItem(e))} className="grid gap-space-md sm:grid-cols-2">
             <label className={`${labelClass} sm:col-span-2`}>
               Item name
               <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={fieldClass} />
@@ -335,7 +340,10 @@ export default function Menu({ me, tenant }) {
             </label>
             <div className="flex justify-end gap-space-sm sm:col-span-2">
               <button type="button" onClick={() => setForm(null)} className={btnSecondary}>Cancel</button>
-              <button className={btnPrimary}>{form.id ? 'Save changes' : 'Add item'}</button>
+              <button disabled={!!pending} className={btnPrimary}>
+                {pending === 'save-item' && <Spinner />}
+                {form.id ? 'Save changes' : 'Add item'}
+              </button>
             </div>
           </form>
         </Dialog>
@@ -354,7 +362,10 @@ export default function Menu({ me, tenant }) {
             <textarea value={csv} onChange={(e) => setCsv(e.target.value)} rows={8} className={`${fieldClass} font-mono`} />
             <div className="flex justify-end gap-space-sm">
               <button type="button" onClick={() => setShowImport(false)} className={btnSecondary}>Cancel</button>
-              <button type="button" onClick={importCsv} className={btnPrimary}>Import</button>
+              <button type="button" onClick={() => run('import', importCsv)} disabled={!!pending} className={btnPrimary}>
+                {pending === 'import' && <Spinner />}
+                Import
+              </button>
             </div>
           </div>
         </Dialog>
@@ -383,7 +394,7 @@ function Dialog({ title, onClose, children }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-space-md" onClick={onClose}>
       <div
-        className="bg-surface-container-lowest rounded-xl shadow-xl w-full max-w-2xl p-space-xl flex flex-col gap-space-lg max-h-[90vh] overflow-y-auto"
+        className="bg-surface-container-lowest rounded-xl shadow-xl w-full max-w-2xl p-space-md sm:p-space-xl flex flex-col gap-space-lg max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">

@@ -7,6 +7,7 @@ export function AuthProvider({ children }) {
   const [session, setSession] = useState(null)
   const [profile, setProfile] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [signingOut, setSigningOut] = useState(false)
 
   async function loadProfile(userId) {
     if (!userId) {
@@ -43,7 +44,15 @@ export function AuthProvider({ children }) {
     profile,
     loading,
     signIn: (email, password) => supabase.auth.signInWithPassword({ email, password }),
-    signOut: () => supabase.auth.signOut(),
+    signingOut,
+    signOut: async () => {
+      setSigningOut(true)
+      try {
+        await supabase.auth.signOut()
+      } finally {
+        setSigningOut(false)
+      }
+    },
   }
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

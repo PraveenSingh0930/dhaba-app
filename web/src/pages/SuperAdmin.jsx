@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
+import Spinner from '../components/Spinner'
 import { navigate, RESERVED_SLUGS } from '../lib/router'
 import { manageUsers } from '../lib/users'
 import { rupees } from '../lib/format'
@@ -13,27 +14,29 @@ const labelCls = 'flex flex-col gap-1 font-label-md text-label-md text-on-surfac
 
 // Platform owner only: create and manage every shop
 export default function SuperAdmin() {
-  const { session, profile, loading, signOut } = useAuth()
+  const { session, profile, loading, signOut, signingOut } = useAuth()
   if (loading) return <main className="min-h-screen flex items-center justify-center">Loading...</main>
   if (!session) return <Login branding={GENERIC} />
   if (!profile?.is_platform_admin) {
     return (
       <main className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center">
         <p className="text-on-surface-variant">Only the platform owner can open this page.</p>
-        <button onClick={signOut} className="px-4 py-2 rounded-lg border">Sign out</button>
+        <button onClick={signOut} disabled={signingOut} className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border disabled:opacity-60">{signingOut && <Spinner />}Sign out</button>
       </main>
     )
   }
-  return <Console onSignOut={signOut} />
+  return <Console onSignOut={signOut} signingOut={signingOut} />
 }
 
-function Console({ onSignOut }) {
+function Console({ onSignOut, signingOut }) {
   const [shops, setShops] = useState([])
   const [audit, setAudit] = useState([])
   const [form, setForm] = useState(blank)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [togglingId, setTogglingId] = useState(null)
+  const [clearingShop, setClearingShop] = useState(null)
 
   async function load() {
     const [overview, log] = await Promise.all([
@@ -98,7 +101,9 @@ function Console({ onSignOut }) {
 
   async function toggleShop(shop) {
     setError('')
+    setTogglingId(shop.id)
     const { error: toggleError } = await supabase.from('tenants').update({ is_active: !shop.is_active }).eq('id', shop.id)
+    setTogglingId(null)
     if (toggleError) setError(toggleError.message)
     else load()
   }
@@ -116,7 +121,7 @@ function Console({ onSignOut }) {
         </div>
         <div className="flex gap-space-sm">
           <button onClick={() => navigate('/')} className="px-space-md py-2 rounded-lg bg-surface-container">Shop entry page</button>
-          <button onClick={onSignOut} className="px-space-md py-2 rounded-lg border">Sign out</button>
+          <button onClick={onSignOut} disabled={signingOut} className="inline-flex items-center gap-2 px-space-md py-2 rounded-lg border disabled:opacity-60">{signingOut && <Spinner />}Sign out</button>
         </div>
       </header>
 
@@ -148,7 +153,9 @@ function Console({ onSignOut }) {
                 <td className="px-space-lg py-space-sm">
                   <div className="flex gap-2">
                     <button onClick={() => navigate(`/${s.slug}`)} className="px-3 py-1 rounded-lg bg-surface-container hover:bg-surface-container-high">Open</button>
-                    <button onClick={() => toggleShop(s)} className="px-3 py-1 rounded-lg bg-surface-container hover:bg-surface-container-high">
+                    <button onClick={() => setClearingShop(s)} className="px-3 py-1 rounded-lg text-error hover:bg-error-container">Clear data</button>
+                    <button onClick={() => toggleShop(s)} disabled={togglingId !== null} className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-surface-container hover:bg-surface-container-high disabled:opacity-50">
+                      {togglingId === s.id && <Spinner className="text-[16px]" />}
                       {s.is_active ? 'Suspend' : 'Activate'}
                     </button>
                   </div>
@@ -189,7 +196,8 @@ function Console({ onSignOut }) {
           <input required minLength={8} value={form.adminPassword} onChange={(e) => setForm({ ...form, adminPassword: e.target.value })} className={field} />
         </label>
         <div className="md:col-span-3 flex justify-end">
-          <button disabled={busy} className="px-space-lg py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg hover:bg-primary-container disabled:opacity-50">
+          <button disabled={busy} className="inline-flex items-center gap-2 px-space-lg py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg hover:bg-primary-container disabled:opacity-50">
+            {busy && <Spinner />}
             {busy ? 'Creating...' : 'Create shop'}
           </button>
         </div>
@@ -204,6 +212,99 @@ function Console({ onSignOut }) {
           </p>
         ))}
       </section>
+
+      {clearingShop && (
+        <ClearDataDialog
+          shop={clearingShop}
+          onClose={() => setClearingShop(null)}
+          onDone={() => load()}
+        />
+      )}
     </main>
+  )
+}
+
+const CLEAR_OPTIONS = [
+  { id: 'inventory', label: 'Inventory items and stock history', note: 'Also clears recipes.' },
+  { id: 'recipes', label: 'Recipes', note: 'Dish-to-ingredient links only.' },
+  { id: 'menu', label: 'Menu items and categories', note: 'Also clears recipes. Old bills keep their dish names.' },
+  { id: 'bills', label: 'Bills and orders', note: 'Removes all sales history for this shop.' },
+  { id: 'users', label: 'Staff logins', note: 'Deletes every staff account of this shop. The platform owner is kept.' },
+]
+
+// Platform owner only: clear chosen data for one shop. The shop itself and its branding stay.
+function ClearDataDialog({ shop, onClose, onDone }) {
+  const [picked, setPicked] = useState({})
+  const [typed, setTyped] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [result, setResult] = useState(null)
+
+  const chosen = CLEAR_OPTIONS.filter((o) => picked[o.id]).map((o) => o.id)
+  const ready = chosen.length > 0 && typed.trim() === shop.slug && !busy
+
+  async function clear() {
+    setError('')
+    setResult(null)
+    setBusy(true)
+    try {
+      const dataScopes = chosen.filter((id) => id !== 'users')
+      let counts = null
+      if (dataScopes.length) {
+        const { data, error: rpcError } = await supabase.rpc('admin_clear_tenant', { p_tenant: shop.id, p_scope: dataScopes })
+        if (rpcError) throw rpcError
+        counts = data
+      }
+      if (chosen.includes('users')) {
+        await manageUsers({ action: 'clear_users', tenant_id: shop.id })
+      }
+      setResult(counts ? `Cleared: ${Object.entries(counts).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k.replaceAll('_', ' ')}`).join(', ') || 'nothing to clear'}` : 'Staff logins deleted.')
+      setPicked({})
+      setTyped('')
+      onDone()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-space-md" onClick={onClose}>
+      <div className="bg-surface-container-lowest rounded-xl shadow-xl w-full max-w-lg p-space-lg flex flex-col gap-space-md max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <div>
+          <h2 className="font-headline-sm text-headline-sm text-on-surface">Clear data for {shop.name}</h2>
+          <p className="font-body-sm text-body-sm text-error">This cannot be undone. The shop, its branding and its settings stay.</p>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          {CLEAR_OPTIONS.map((o) => (
+            <label key={o.id} className="flex items-start gap-3 p-space-sm rounded-lg bg-surface-container-low cursor-pointer">
+              <input type="checkbox" className="mt-1" checked={!!picked[o.id]} onChange={(e) => setPicked({ ...picked, [o.id]: e.target.checked })} />
+              <span className="flex flex-col">
+                <span className="font-label-lg text-label-lg text-on-surface">{o.label}</span>
+                <span className="font-body-sm text-body-sm text-on-surface-variant">{o.note}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+
+        <label className={labelCls}>
+          Type <strong className="text-on-surface">{shop.slug}</strong> to confirm
+          <input value={typed} onChange={(e) => setTyped(e.target.value)} className={field} placeholder={shop.slug} />
+        </label>
+
+        {error && <p className="text-sm text-error">{error}</p>}
+        {result && <p className="text-sm text-success">{result}</p>}
+
+        <div className="flex justify-end gap-space-sm">
+          <button onClick={onClose} className="px-space-md py-2.5 rounded-lg bg-surface-container">Close</button>
+          <button onClick={clear} disabled={!ready} className="inline-flex items-center gap-2 px-space-md py-2.5 rounded-lg bg-error text-on-error disabled:opacity-40">
+            {busy && <Spinner />}
+            Clear selected data
+          </button>
+        </div>
+      </div>
+    </div>
   )
 }

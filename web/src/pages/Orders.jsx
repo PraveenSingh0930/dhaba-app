@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import Icon from '../components/Icon'
+import Spinner from '../components/Spinner'
 import Receipt from '../components/Receipt'
 import { canManageMenu } from '../lib/permissions'
 import { rupees, rupeesShort, dateTime, localDate, startOfLocalDay, endOfLocalDay, qty as fmtQty } from '../lib/format'
@@ -36,10 +37,21 @@ export default function Orders({ me, tenant }) {
   const [reason, setReason] = useState('')
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [cancelling, setCancelling] = useState(false)
 
   const canCancel = me.role === 'admin'
 
   async function load() {
+    setLoading(true)
+    try {
+      await loadBills()
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function loadBills() {
     setError('')
     const b = bounds(range)
     const { data, error } = await supabase
@@ -92,7 +104,9 @@ export default function Orders({ me, tenant }) {
     setMessage('')
     if (!reason.trim()) return setError('Enter a reason for cancelling the bill.')
     if (!window.confirm(`Cancel bill #${selected.bill_no} and put its stock back?`)) return
+    setCancelling(true)
     const { error } = await supabase.rpc('cancel_bill', { p_order: selected.id, p_reason: reason.trim() })
+    setCancelling(false)
     if (error) return setError(error.message)
     setReason('')
     setMessage(`Bill #${selected.bill_no} cancelled and stock restored`)
@@ -113,13 +127,14 @@ export default function Orders({ me, tenant }) {
               className="w-full pl-10 pr-space-md py-2.5 bg-surface-container-low text-on-surface font-body-md text-body-md rounded-lg focus:outline-none focus:bg-surface-container-high transition-colors"
             />
           </div>
-          <div className="inline-flex p-1 bg-surface-container-low rounded-lg gap-space-xs">
+          <div className="inline-flex max-w-full overflow-x-auto p-1 bg-surface-container-low rounded-lg gap-space-xs">
             {RANGES.map((r) => (
               <button
                 key={r.id}
                 onClick={() => setRange(r.id)}
-                className={`px-space-md py-1.5 rounded-lg font-label-md text-label-md transition-colors ${range === r.id ? 'bg-surface-container-lowest text-on-surface shadow-sm' : 'text-secondary hover:text-on-surface'}`}
+                className={`inline-flex items-center gap-1 px-space-md py-1.5 rounded-lg font-label-md text-label-md transition-colors ${range === r.id ? 'bg-surface-container-lowest text-on-surface shadow-sm' : 'text-secondary hover:text-on-surface'}`}
               >
+                {loading && range === r.id && <Spinner />}
                 {r.label}
               </button>
             ))}
@@ -336,7 +351,8 @@ export default function Orders({ me, tenant }) {
                         placeholder="Reason (required)"
                         className="flex-1 bg-surface-container-lowest rounded-lg px-space-md py-2 font-body-md text-body-md focus:outline-none"
                       />
-                      <button onClick={cancelBill} className="px-space-md py-2 rounded-lg bg-error text-on-error font-label-md text-label-md hover:bg-error/90 active:scale-95 transition-all whitespace-nowrap shadow-sm">
+                      <button onClick={cancelBill} disabled={cancelling} className="inline-flex items-center justify-center gap-2 px-space-md py-2 rounded-lg bg-error text-on-error font-label-md text-label-md hover:bg-error/90 active:scale-95 transition-all whitespace-nowrap shadow-sm disabled:opacity-60">
+                        {cancelling && <Spinner />}
                         Cancel Bill &amp; Restore Stock
                       </button>
                     </div>

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useAuth } from '../lib/auth'
 import { BRAND } from '../brand'
 import Icon from '../components/Icon'
+import Spinner from '../components/Spinner'
 
 // Password login only (no PIN, no Cashier/Owner tabs), as agreed.
 export default function Login({ branding }) {
@@ -87,8 +88,9 @@ export default function Login({ branding }) {
               disabled={busy}
               className="w-full mt-2 py-3.5 px-6 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-headline-sm text-headline-sm transition-all active:scale-[0.99] flex items-center justify-center gap-2 shadow-md hover:shadow-lg disabled:opacity-60"
             >
+              {busy && <Spinner />}
               <span>{busy ? 'Signing in...' : 'Sign In'}</span>
-              <Icon name="arrow_forward" className="text-xl" />
+              {!busy && <Icon name="arrow_forward" className="text-xl" />}
             </button>
           </form>
 

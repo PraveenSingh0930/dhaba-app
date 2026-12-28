@@ -6,6 +6,7 @@ import { fetchBranding, applyTheme, resetTheme } from '../lib/tenant'
 import { canManageUsers } from '../lib/permissions'
 import Shell from './Shell'
 import Icon from './Icon'
+import Spinner from './Spinner'
 import Login from '../pages/Login'
 import Billing from '../pages/Billing'
 import Orders from '../pages/Orders'
@@ -30,7 +31,7 @@ function Message({ title, children, action }) {
 
 // One shop at /:slug. Loads the shop's branding, checks the signed-in user belongs to it, then shows the app.
 export default function ShopApp({ slug, page }) {
-  const { session, profile, loading, signOut } = useAuth()
+  const { session, profile, loading, signOut, signingOut } = useAuth()
   const [branding, setBranding] = useState(undefined) // undefined = loading, null = no such shop
   const [shop, setShop] = useState(null)
   const [shopState, setShopState] = useState('idle') // idle | loading | ok | denied
@@ -103,14 +104,14 @@ export default function ShopApp({ slug, page }) {
 
   if (!profile) {
     return (
-      <Message title="Account not set up" action={<button onClick={signOut} className="px-4 py-2 rounded-lg border">Sign out</button>}>
+      <Message title="Account not set up" action={<button onClick={signOut} disabled={signingOut} className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border disabled:opacity-60">{signingOut && <Spinner />}Sign out</button>}>
         Your login works, but no staff profile is attached to it yet. Ask the shop Admin to add you.
       </Message>
     )
   }
   if (!profile.is_active) {
     return (
-      <Message title="Account not active" action={<button onClick={signOut} className="px-4 py-2 rounded-lg border">Sign out</button>}>
+      <Message title="Account not active" action={<button onClick={signOut} disabled={signingOut} className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border disabled:opacity-60">{signingOut && <Spinner />}Sign out</button>}>
         This account has been deactivated. Ask the shop Admin to activate it.
       </Message>
     )
@@ -122,7 +123,7 @@ export default function ShopApp({ slug, page }) {
         title="You don't belong to this shop"
         action={
           <div className="flex gap-3">
-            <button onClick={signOut} className="px-4 py-2 rounded-lg border">Sign out</button>
+            <button onClick={signOut} disabled={signingOut} className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border disabled:opacity-60">{signingOut && <Spinner />}Sign out</button>
             <button onClick={() => navigate('/')} className="px-4 py-2 rounded-lg bg-primary text-on-primary">Go to another shop</button>
           </div>
         }
@@ -147,7 +148,7 @@ export default function ShopApp({ slug, page }) {
   const go = (id) => navigate(`/${slug}/${id}`)
 
   return (
-    <Shell profile={me} tenant={shop} tabs={tabs} page={active} onNavigate={go} onSignOut={signOut}>
+    <Shell profile={me} tenant={shop} tabs={tabs} page={active} onNavigate={go} onSignOut={signOut} signingOut={signingOut}>
       {active === 'billing' && <Billing me={me} tenant={shop} />}
       {active === 'orders' && <Orders me={me} tenant={shop} />}
       {active === 'inventory' && <Inventory me={me} tenant={shop} />}

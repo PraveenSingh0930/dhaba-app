@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { manageUsers } from '../lib/users'
 import { ROLE_LABELS, ROLES } from '../lib/permissions'
+import Spinner from '../components/Spinner'
 
 const blank = { name: '', email: '', password: '', role: 'employee' }
 const field = 'bg-surface-container-low rounded-lg px-space-md py-space-sm font-body-md text-body-md text-on-surface focus:outline-none w-full'
@@ -14,12 +15,13 @@ export default function Users({ me, tenant }) {
   const [newPassword, setNewPassword] = useState('')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [busyKey, setBusyKey] = useState(null) // which action is running, e.g. 'add' or 'active-<id>'
+  const busy = !!busyKey
 
   async function load() {
     const { data, error } = await supabase
       .from('profiles')
-      .select('id, full_name, email, role, is_active')
+      .select('id, full_name, email, role, is_active, is_platform_admin')
       .eq('tenant_id', tenant.id)
       .order('created_at')
     if (error) setError(error.message)
@@ -30,8 +32,8 @@ export default function Users({ me, tenant }) {
     load()
   }, [])
 
-  async function run(action, okText) {
-    setBusy(true)
+  async function run(action, okText, key = 'busy') {
+    setBusyKey(key)
     setError('')
     setMessage('')
     try {
@@ -41,7 +43,7 @@ export default function Users({ me, tenant }) {
     } catch (err) {
       setError(err.message)
     } finally {
-      setBusy(false)
+      setBusyKey(null)
     }
   }
 
@@ -57,7 +59,7 @@ export default function Users({ me, tenant }) {
         role: form.role,
       })
       setForm(blank)
-    }, 'User added. Share the email and password with them.')
+    }, 'User added. Share the email and password with them.', 'add')
   }
 
   return (
@@ -88,7 +90,8 @@ export default function Users({ me, tenant }) {
             {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
           </select>
         </label>
-        <button disabled={busy} className="px-space-lg py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg hover:bg-primary-container disabled:opacity-50">
+        <button disabled={busy} className="inline-flex items-center gap-2 px-space-lg py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg hover:bg-primary-container disabled:opacity-50">
+          {busyKey === 'add' && <Spinner />}
           Add user
         </button>
       </form>
@@ -107,15 +110,17 @@ export default function Users({ me, tenant }) {
           <tbody>
             {rows.map((row) => {
               const isMe = row.id === me.id
+              // The platform owner can't be changed by a shop Admin
+              const locked = !!row.is_platform_admin && !me.is_platform_admin
               return (
                 <tr key={row.id} className="border-t border-surface-container">
-                  <td className="px-space-lg py-space-sm">{row.full_name || '(no name)'}{isMe && ' (you)'}</td>
+                  <td className="px-space-lg py-space-sm">{row.full_name || '(no name)'}{isMe && ' (you)'}{row.is_platform_admin && ' • Platform owner'}</td>
                   <td className="px-space-lg py-space-sm">{row.email || '-'}</td>
                   <td className="px-space-lg py-space-sm">
                     <select
                       value={row.role}
-                      disabled={busy || (isMe && row.role === 'admin')}
-                      onChange={(e) => run(() => manageUsers({ action: 'set_role', user_id: row.id, role: e.target.value }), 'Role updated.')}
+                      disabled={busy || locked || (isMe && row.role === 'admin')}
+                      onChange={(e) => run(() => manageUsers({ action: 'set_role', user_id: row.id, role: e.target.value }), 'Role updated.', `role-${row.id}`)}
                       className="bg-surface-container-low rounded-lg px-2 py-1 disabled:opacity-50"
                     >
                       {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
@@ -125,10 +130,11 @@ export default function Users({ me, tenant }) {
                   <td className="px-space-lg py-space-sm">
                     <div className="flex flex-wrap items-center gap-2">
                       <button
-                        disabled={busy || isMe}
-                        onClick={() => run(() => manageUsers({ action: 'set_active', user_id: row.id, is_active: !row.is_active }), row.is_active ? 'User deactivated.' : 'User activated.')}
-                        className="px-3 py-1 rounded-lg bg-surface-container hover:bg-surface-container-high disabled:opacity-40"
+                        disabled={busy || isMe || locked}
+                        onClick={() => run(() => manageUsers({ action: 'set_active', user_id: row.id, is_active: !row.is_active }), row.is_active ? 'User deactivated.' : 'User activated.', `active-${row.id}`)}
+                        className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-surface-container hover:bg-surface-container-high disabled:opacity-40"
                       >
+                        {busyKey === `active-${row.id}` && <Spinner className="text-[16px]" />}
                         {row.is_active ? 'Deactivate' : 'Activate'}
                       </button>
                       {resetId === row.id ? (
@@ -140,7 +146,7 @@ export default function Users({ me, tenant }) {
                               await manageUsers({ action: 'reset_password', user_id: row.id, password: newPassword })
                               setResetId(null)
                               setNewPassword('')
-                            }, 'Password reset.')
+                            }, 'Password reset.', `reset-${row.id}`)
                           }}
                         >
                           <input
@@ -149,11 +155,16 @@ export default function Users({ me, tenant }) {
                             value={newPassword}
                             onChange={(e) => setNewPassword(e.target.value)}
                             placeholder="New password"
-                            className="bg-surface-container-low rounded-lg px-2 py-1 w-40"
+                            className="bg-surface-container-low rounded-lg px-2 py-1 w-32 sm:w-40"
                           />
-                          <button disabled={busy} className="px-3 py-1 rounded-lg bg-primary text-on-primary">Save</button>
+                          <button disabled={busy} className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-primary text-on-primary">
+                            {busyKey === `reset-${row.id}` && <Spinner className="text-[16px]" />}
+                            Save
+                          </button>
                           <button type="button" onClick={() => setResetId(null)} className="px-3 py-1 rounded-lg">Cancel</button>
                         </form>
+                      ) : locked ? (
+                        <span className="px-3 py-1 font-label-sm text-label-sm text-secondary">Protected</span>
                       ) : (
                         <button onClick={() => setResetId(row.id)} className="px-3 py-1 rounded-lg bg-surface-container hover:bg-surface-container-high">
                           Reset password

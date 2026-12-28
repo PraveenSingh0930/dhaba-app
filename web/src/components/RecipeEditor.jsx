@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import Icon from './Icon'
+import Spinner from './Spinner'
+import { usePending } from '../lib/usePending'
 import { canManageMenu } from '../lib/permissions'
 
 // Links each menu item to the ingredients it uses. Billing uses these to reduce stock.
@@ -14,6 +16,7 @@ export default function RecipeEditor({ me, tenant }) {
   const [rows, setRows] = useState([])
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const [pending, run] = usePending()
 
   async function load() {
     const [m, i, u, r] = await Promise.all([
@@ -121,8 +124,9 @@ export default function RecipeEditor({ me, tenant }) {
                     className="px-space-md py-1.5 rounded-lg bg-surface-container text-on-surface font-label-sm text-label-sm hover:bg-surface-container-high">
                     Edit
                   </button>
-                  <button onClick={() => deleteRecipe(r.id, r.name)}
-                    className="px-space-md py-1.5 rounded-lg text-error font-label-sm text-label-sm hover:bg-error-container">
+                  <button onClick={() => run(`del-${r.id}`, () => deleteRecipe(r.id, r.name))} disabled={!!pending}
+                    className="inline-flex items-center gap-1 px-space-md py-1.5 rounded-lg text-error font-label-sm text-label-sm hover:bg-error-container disabled:opacity-50">
+                    {pending === `del-${r.id}` && <Spinner className="text-[16px]" />}
                     Delete recipe
                   </button>
                 </div>
@@ -135,7 +139,7 @@ export default function RecipeEditor({ me, tenant }) {
       {error && <p className="text-sm text-error">{error}</p>}
 
       <select value={itemId} onChange={(e) => setItemId(e.target.value)}
-        className="bg-surface-container-low rounded-lg px-space-md py-space-sm font-body-md text-body-md self-start min-w-64">
+        className="bg-surface-container-low rounded-lg px-space-md py-space-sm font-body-md text-body-md self-start w-full sm:w-64 max-w-full">
         <option value="">Choose a menu item</option>
         {menuItems.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
       </select>
@@ -147,7 +151,7 @@ export default function RecipeEditor({ me, tenant }) {
             <div key={index} className="flex flex-wrap items-center gap-space-sm">
               <select disabled={!canEdit} value={row.ingredient_id}
                 onChange={(e) => update(index, { ingredient_id: e.target.value, unit: ingById[e.target.value]?.unit ?? '' })}
-                className="bg-surface-container-low rounded-lg px-space-sm py-space-xs font-body-md text-body-md min-w-48">
+                className="bg-surface-container-low rounded-lg px-space-sm py-space-xs font-body-md text-body-md w-full sm:w-48">
                 <option value="">Ingredient</option>
                 {ingredients.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
               </select>
@@ -173,8 +177,9 @@ export default function RecipeEditor({ me, tenant }) {
                 className="px-space-md py-2 rounded-lg bg-surface-container text-on-surface font-label-md text-label-md hover:bg-surface-container-high">
                 + Add ingredient
               </button>
-              <button onClick={save}
-                className="px-space-md py-2 rounded-lg bg-primary text-on-primary font-label-md text-label-md hover:bg-primary-container">
+              <button onClick={() => run('save', save)} disabled={!!pending}
+                className="inline-flex items-center gap-2 px-space-md py-2 rounded-lg bg-primary text-on-primary font-label-md text-label-md hover:bg-primary-container disabled:opacity-60">
+                {pending === 'save' && <Spinner />}
                 Save recipe
               </button>
             </div>

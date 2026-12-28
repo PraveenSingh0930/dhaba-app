@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import Icon from '../components/Icon'
+import Spinner from '../components/Spinner'
+import TrendAnalytics from '../components/TrendAnalytics'
 import { rupees, rupeesShort, dateTime, qty as fmtQty } from '../lib/format'
 
 const RANGES = [
@@ -38,8 +40,38 @@ export default function Dashboard({ onNavigate, tenant }) {
   const [orders, setOrders] = useState([])
   const [stock, setStock] = useState([])
   const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [trendOrders, setTrendOrders] = useState([])
+  const [menuNames, setMenuNames] = useState([])
+
+  // Last 30 days of paid bills and active dishes, for the analytics panels below
+  useEffect(() => {
+    const since = dayStart(-29).toISOString()
+    Promise.all([
+      supabase
+        .from('orders')
+        .select('created_at, grand_total, order_items(item_name)')
+        .eq('tenant_id', tenant.id)
+        .eq('status', 'paid')
+        .gte('created_at', since)
+        .limit(5000),
+      supabase.from('menu_items').select('name').eq('tenant_id', tenant.id).eq('is_active', true),
+    ]).then(([o, m]) => {
+      if (!o.error) setTrendOrders(o.data)
+      if (!m.error) setMenuNames(m.data.map((x) => x.name))
+    })
+  }, [tenant.id])
 
   async function load() {
+    setLoading(true)
+    try {
+      await loadData()
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function loadData() {
     setError('')
     const w = windowsFor(range)
     const [o, s] = await Promise.all([
@@ -119,14 +151,15 @@ export default function Dashboard({ onNavigate, tenant }) {
             <p className="font-body-sm text-body-sm text-on-surface-variant">Live sales and stock for this terminal</p>
           </div>
         </div>
-        <div className="flex items-center gap-space-xs self-end sm:self-auto">
+        <div className="flex flex-wrap items-center gap-space-xs self-end sm:self-auto">
           <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider mr-space-xs">Range</span>
           {RANGES.map((r) => (
             <button
               key={r.id}
               onClick={() => setRange(r.id)}
-              className={`font-label-md text-label-md px-space-md py-1.5 rounded-lg transition-colors ${range === r.id ? 'bg-primary text-on-primary shadow-sm' : 'bg-surface-container-low text-on-surface hover:bg-surface-container-high'}`}
+              className={`inline-flex items-center gap-1 font-label-md text-label-md px-space-md py-1.5 rounded-lg transition-colors ${range === r.id ? 'bg-primary text-on-primary shadow-sm' : 'bg-surface-container-low text-on-surface hover:bg-surface-container-high'}`}
             >
+              {loading && range === r.id && <Spinner />}
               {r.label}
             </button>
           ))}
@@ -318,6 +351,7 @@ export default function Dashboard({ onNavigate, tenant }) {
           </div>
         </div>
       </div>
+      <TrendAnalytics orders={trendOrders} menuNames={menuNames} />
     </section>
   )
 }

@@ -1,9 +1,36 @@
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import Icon from '../components/Icon'
+import Spinner from '../components/Spinner'
 import Receipt from '../components/Receipt'
 import { rupees, rupeesShort } from '../lib/format'
 import { buildItemStock } from '../lib/stock'
+
+// One dish tile. Memoised so tapping Add on one dish doesn't re-render every other tile.
+const ProductCard = memo(function ProductCard({ item, out, stock, category, onAdd }) {
+  return (
+    <div className={`bg-surface-container-lowest p-space-md rounded-xl shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between ${out ? 'opacity-50' : ''}`}>
+      <div>
+        <div className="flex items-center justify-between mb-1.5">
+          <span className="h-3 w-3 rounded-full bg-tertiary" />
+          <span className="font-label-sm text-label-sm text-on-surface-variant bg-surface-container-low px-1.5 py-0.5 rounded">{stock}</span>
+        </div>
+        <h3 className="font-headline-sm text-headline-sm text-on-surface leading-snug">{item.name}</h3>
+        <p className="font-body-sm text-body-sm text-on-surface-variant line-clamp-1">{category}</p>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 mt-space-md pt-space-xs">
+        <span className="font-numeric-pos-md text-numeric-pos-md text-on-surface">{rupeesShort(item.price)}</span>
+        <button
+          onClick={() => onAdd(item.id)}
+          disabled={out}
+          className="bg-primary-fixed hover:bg-primary text-on-primary-fixed hover:text-on-primary px-space-md py-1.5 rounded-lg font-label-md text-label-md flex items-center gap-1 transition-colors disabled:cursor-not-allowed"
+        >
+          <Icon name="add" className="text-[16px]" /> Add
+        </button>
+      </div>
+    </div>
+  )
+})
 
 const PAYMENTS = [
   { value: 'upi', label: 'UPI / QR', icon: 'qr_code_2' },
@@ -81,6 +108,10 @@ export default function Billing({ me, tenant }) {
     return !search.trim() || i.name.toLowerCase().includes(search.trim().toLowerCase())
   })
 
+  const addOne = useCallback((itemId) => {
+    setCart((c) => ({ ...c, [itemId]: (c[itemId] || 0) + 1 }))
+  }, [])
+
   function setQty(itemId, qty) {
     setCart((c) => {
       const next = { ...c }
@@ -152,7 +183,7 @@ export default function Billing({ me, tenant }) {
             <p className="font-body-sm text-body-sm text-on-surface-variant">Live stock • 80mm thermal receipts</p>
           </div>
         </div>
-        <div className="flex items-center gap-space-sm bg-surface-container-lowest p-space-xs rounded-xl shadow-sm">
+        <div className="flex flex-wrap items-center gap-space-sm bg-surface-container-lowest p-space-xs rounded-xl shadow-sm">
           <div className="flex items-center gap-space-xs px-space-sm py-1 bg-surface-container-low rounded-lg">
             <Icon name="table_restaurant" className="text-primary text-[18px]" />
             <span className="font-label-md text-label-md text-on-surface">{orderType === 'dine_in' && table.trim() ? `Table ${table.trim()}` : 'Takeaway'}</span>
@@ -209,34 +240,16 @@ export default function Billing({ me, tenant }) {
           </div>
 
           <div className="grid grid-cols-2 gap-space-sm">
-            {visible.map((i) => {
-              const out = outOfStock(i)
-              return (
-                <div
-                  key={i.id}
-                  className={`bg-surface-container-lowest p-space-md rounded-xl shadow-sm hover:shadow-md transition-all flex flex-col justify-between ${out ? 'opacity-50' : ''}`}
-                >
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="h-3 w-3 rounded-full bg-tertiary" />
-                      <span className="font-label-sm text-label-sm text-on-surface-variant bg-surface-container-low px-1.5 py-0.5 rounded">{stockLabel(i)}</span>
-                    </div>
-                    <h3 className="font-headline-sm text-headline-sm text-on-surface leading-snug">{i.name}</h3>
-                    <p className="font-body-sm text-body-sm text-on-surface-variant line-clamp-1">{categoryName[i.category_id]}</p>
-                  </div>
-                  <div className="flex items-center justify-between mt-space-md pt-space-xs">
-                    <span className="font-numeric-pos-md text-numeric-pos-md text-on-surface">{rupeesShort(i.price)}</span>
-                    <button
-                      onClick={() => setQty(i.id, (cart[i.id] || 0) + 1)}
-                      disabled={out}
-                      className="bg-primary-fixed hover:bg-primary text-on-primary-fixed hover:text-on-primary px-space-md py-1.5 rounded-lg font-label-md text-label-md flex items-center gap-1 transition-colors disabled:cursor-not-allowed"
-                    >
-                      <Icon name="add" className="text-[16px]" /> Add
-                    </button>
-                  </div>
-                </div>
-              )
-            })}
+            {visible.map((i) => (
+              <ProductCard
+                key={i.id}
+                item={i}
+                out={outOfStock(i)}
+                stock={stockLabel(i)}
+                category={categoryName[i.category_id]}
+                onAdd={addOne}
+              />
+            ))}
             {visible.length === 0 && <p className="col-span-2 text-sm text-on-surface-variant">No items. Add them in the Menu tab.</p>}
           </div>
         </section>
@@ -354,7 +367,7 @@ export default function Billing({ me, tenant }) {
               disabled={busy || !draft}
               className="mt-space-sm w-full py-3.5 px-space-md rounded-xl bg-primary hover:bg-primary-container text-on-primary font-headline-sm text-headline-sm flex items-center justify-center gap-space-sm shadow-md hover:shadow-lg active:scale-[0.99] transition-all disabled:opacity-50"
             >
-              <Icon name="print" className="text-[24px]" />
+              {busy ? <Spinner className="text-[24px]" /> : <Icon name="print" className="text-[24px]" />}
               <span>{busy ? 'Saving...' : `Generate & Print Bill (${rupeesShort(grand)})`}</span>
             </button>
           </div>

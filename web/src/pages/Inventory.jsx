@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import Icon from '../components/Icon'
+import Spinner from '../components/Spinner'
 import RecipeEditor from '../components/RecipeEditor'
 import { canManageMenu } from '../lib/permissions'
 import { downloadCsv, qty as fmtQty } from '../lib/format'
@@ -43,6 +44,7 @@ export default function Inventory({ me, tenant }) {
   const [adjusting, setAdjusting] = useState(null) // { item, type }
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const [deletingId, setDeletingId] = useState(null)
   const canEdit = canManageMenu(me.role)
 
   async function load() {
@@ -64,7 +66,9 @@ export default function Inventory({ me, tenant }) {
       `Delete "${i.name}"?\n\nThis removes it from all recipes and deletes its stock history. This cannot be undone.`,
     )
     if (!ok) return
+    setDeletingId(i.id)
     const { error } = await supabase.rpc('delete_ingredient', { p_ingredient_id: i.id })
+    setDeletingId(null)
     if (error) return setError(error.message)
     setMessage(`Deleted ${i.name}`)
     setError('')
@@ -262,10 +266,11 @@ export default function Inventory({ me, tenant }) {
                           )}
                           <button
                             onClick={() => removeIngredient(i)}
+                            disabled={deletingId !== null}
                             title="Delete ingredient"
-                            className="w-8 h-8 rounded-lg flex items-center justify-center text-error hover:bg-error-container"
+                            className="w-8 h-8 rounded-lg flex items-center justify-center text-error hover:bg-error-container disabled:opacity-50"
                           >
-                            <Icon name="delete" className="text-[18px]" />
+                            {deletingId === i.id ? <Spinner /> : <Icon name="delete" className="text-[18px]" />}
                           </button>
                         </div>
                       </td>
@@ -423,7 +428,8 @@ function AddItemModal({ onClose, onSaved, tenantId }) {
 
         <div className="flex justify-end gap-space-sm pt-space-sm pb-space-md">
           <button type="button" onClick={onClose} className="px-space-md py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container font-label-lg text-label-lg">Cancel</button>
-          <button type="submit" disabled={busy} className="px-space-lg py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg shadow-md hover:bg-primary-container disabled:opacity-60">
+          <button type="submit" disabled={busy} className="inline-flex items-center gap-2 px-space-lg py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg shadow-md hover:bg-primary-container disabled:opacity-60">
+            {busy && <Spinner />}
             {busy ? 'Saving...' : 'Save item'}
           </button>
         </div>
@@ -515,7 +521,8 @@ function AdjustModal({ item, initialType, onClose, onSaved, tenantId }) {
 
         <div className="flex justify-end gap-space-sm pt-space-sm pb-space-md">
           <button type="button" onClick={onClose} className="px-space-md py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container font-label-lg text-label-lg">Cancel</button>
-          <button type="submit" disabled={busy} className="px-space-lg py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg shadow-md hover:bg-primary-container disabled:opacity-60">
+          <button type="submit" disabled={busy} className="inline-flex items-center gap-2 px-space-lg py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg shadow-md hover:bg-primary-container disabled:opacity-60">
+            {busy && <Spinner />}
             {busy ? 'Saving...' : 'Save stock update'}
           </button>
         </div>
