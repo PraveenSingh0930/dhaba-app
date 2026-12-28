@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { navigate } from '../lib/router'
 import { fetchBranding, applyTheme, resetTheme, setTabIcon } from '../lib/tenant'
-import { canManageUsers } from '../lib/permissions'
+import { canManageUsers, canSeeReports } from '../lib/permissions'
 import Shell from './Shell'
 import Icon from './Icon'
 import Spinner from './Spinner'
@@ -16,9 +16,10 @@ import Dashboard from '../pages/Dashboard'
 import Menu from '../pages/Menu'
 import Users from '../pages/Users'
 import Settings from '../pages/Settings'
+import Reports from '../pages/Reports'
 import { t } from '../lib/i18n'
 
-const PAGES = ['billing', 'orders', 'inventory', 'dashboard', 'menu', 'users', 'settings']
+const PAGES = ['billing', 'orders', 'inventory', 'dashboard', 'menu', 'reports', 'users', 'settings']
 
 function Message({ title, children, action }) {
   return (
@@ -149,6 +150,7 @@ export default function ShopApp({ slug, page }) {
     { id: 'inventory', label: t("Inventory") },
     { id: 'dashboard', label: t("Dashboard") },
     { id: 'menu', label: t("Menu") },
+    ...(canSeeReports(me.role) ? [{ id: 'reports', label: t("Reports") }] : []),
     ...(canManageUsers(me.role) ? [{ id: 'users', label: t("Users") }, { id: 'settings', label: t("Settings") }] : []),
   ]
   const tabIds = tabs.map((tab) => tab.id)
@@ -162,6 +164,7 @@ export default function ShopApp({ slug, page }) {
       {active === 'inventory' && <Inventory me={me} tenant={shop} />}
       {active === 'dashboard' && <Dashboard onNavigate={go} tenant={shop} />}
       {active === 'menu' && <Menu me={me} tenant={shop} />}
+      {active === 'reports' && <Reports tenant={shop} />}
       {active === 'users' && <Users me={me} tenant={shop} />}
       {active === 'settings' && (
         <Settings

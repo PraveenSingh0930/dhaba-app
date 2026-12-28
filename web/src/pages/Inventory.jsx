@@ -357,6 +357,7 @@ function AddItemModal({ onClose, onSaved, tenantId }) {
   const [unit, setUnit] = useState('kg')
   const [initial, setInitial] = useState('')
   const [alert, setAlert] = useState('')
+  const [cost, setCost] = useState('')
   const [, setError] = useToastError()
   const [busy, setBusy] = useState(false)
 
@@ -364,10 +365,11 @@ function AddItemModal({ onClose, onSaved, tenantId }) {
     e.preventDefault()
     setError('')
     if (!name.trim()) return setError(t("Enter the item name."))
+    if (cost !== '' && Number(cost) < 0) return setError(t("Cost cannot be negative."))
     setBusy(true)
     const { data, error } = await supabase
       .from('ingredients')
-      .insert({ tenant_id: tenantId, name: name.trim(), unit, low_threshold: Number(alert || 0) })
+      .insert({ tenant_id: tenantId, name: name.trim(), unit, low_threshold: Number(alert || 0), unit_cost: Number(cost || 0) })
       .select('id')
       .single()
     if (error) {
@@ -430,6 +432,12 @@ function AddItemModal({ onClose, onSaved, tenantId }) {
           </div>
         </div>
 
+        <div className="flex flex-col gap-1.5">
+          <label className="font-label-lg text-label-lg text-on-surface">{t("Cost per {unit} (₹)", { unit })}</label>
+          <input type="number" min="0" step="0.01" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="0"
+            className="w-full bg-surface-container-low rounded-lg px-space-md py-3 text-on-surface font-numeric-pos-md text-numeric-pos-md focus:bg-surface-container focus:outline-none" />
+          <span className="font-body-sm text-body-sm text-on-surface-variant">{t("Used to work out food cost and profit in Reports")}</span>
+        </div>
 
         <div className="flex justify-end gap-space-sm pt-space-sm pb-space-md">
           <button type="button" onClick={onClose} className="px-space-md py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container font-label-lg text-label-lg">{t("Cancel")}</button>
@@ -447,6 +455,7 @@ function AdjustModal({ item, initialType, onClose, onSaved, tenantId }) {
   const [type, setType] = useState(initialType)
   const [amount, setAmount] = useState('')
   const [reason, setReason] = useState('')
+  const [cost, setCost] = useState('')
   const [, setError] = useToastError()
   const [busy, setBusy] = useState(false)
 
@@ -462,16 +471,29 @@ function AdjustModal({ item, initialType, onClose, onSaved, tenantId }) {
     if (delta === 0) return setError(t("Nothing to change."))
     if (type !== 'purchase' && !reason.trim()) return setError(t("Enter a reason."))
     if (next < 0) return setError(t("Not enough stock. Only {qty} {unit} left.", { qty: fmtQty(current), unit: item.unit }))
+    const hasCost = type === 'purchase' && cost !== ''
+    if (hasCost && Number(cost) < 0) return setError(t("Cost cannot be negative."))
     setBusy(true)
     const { error } = await supabase.from('stock_movements').insert({
       tenant_id: tenantId,
       ingredient_id: item.id,
       movement_type: type,
       qty: delta,
+      unit_cost: hasCost ? Number(cost) : null,
       reason: reason.trim() || null,
     })
+    if (error) {
+      setBusy(false)
+      return setError(error.message)
+    }
+    if (hasCost) {
+      const { error: costError } = await supabase.from('ingredients').update({ unit_cost: Number(cost) }).eq('id', item.id)
+      if (costError) {
+        setBusy(false)
+        return setError(costError.message)
+      }
+    }
     setBusy(false)
-    if (error) return setError(error.message)
     onSaved(`${item.name} stock updated`)
   }
 
@@ -507,6 +529,15 @@ function AdjustModal({ item, initialType, onClose, onSaved, tenantId }) {
             </div>
           )}
         </div>
+
+        {type === 'purchase' && (
+          <div className="flex flex-col gap-1.5">
+            <label className="font-label-lg text-label-lg text-on-surface">{t("Cost per {unit} (₹, optional)", { unit: item.unit })}</label>
+            <input type="number" min="0" step="0.01" value={cost} onChange={(e) => setCost(e.target.value)} placeholder={String(item.unit_cost ?? 0)}
+              className="w-full bg-surface-container-low rounded-lg px-space-md py-3 text-on-surface font-numeric-pos-md text-numeric-pos-md focus:bg-surface-container focus:outline-none" />
+            <span className="font-body-sm text-body-sm text-on-surface-variant">{t("Saves as this ingredient's cost for food cost in Reports")}</span>
+          </div>
+        )}
 
         <div className="flex flex-col gap-1.5">
           <label className="font-label-lg text-label-lg text-on-surface">

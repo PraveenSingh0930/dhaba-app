@@ -13,5 +13,8 @@ export const canManageUsers = (role) => role === 'admin'
 // Admin and Manager can change the menu and stock; Employees only view it
 export const canManageMenu = (role) => role === 'admin' || role === 'manager'
 
+// Reports show food cost and cash: Admin and Manager only
+export const canSeeReports = (role) => role === 'admin' || role === 'manager'
+
 // Only the shop Admin can cancel bills
 export const canCancelBills = (role) => role === 'admin'

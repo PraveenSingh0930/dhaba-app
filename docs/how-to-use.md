@@ -2,6 +2,17 @@
 
 This guide explains each screen and task in the order you will need them. The flowcharts use Mermaid. They render on GitHub and in any Mermaid viewer.
 
+## Shops and sign-in
+
+Each shop has its own name and code. The code is the shop's web address, for example `/princedhaba`.
+
+- Open the app, type the shop name or code, and choose Continue. Staff then sign in to that shop.
+- The browser tab shows the shop's name and logo. Pages that are not a shop, such as the owner console, show "Super Dhaba App".
+- Shop name, tagline, brand colour, logo, address and GSTIN are set in the shop's Settings tab (Admin only). The address and GSTIN print on the bill.
+- The platform owner uses the Super Admin console at `/super`. There you create shops, edit their details, suspend a shop, export a CSV, or clear a shop's data. Clearing data needs the shop code typed in to confirm.
+- Staff (Manager and Employee) are signed out after 12 hours with no activity. Admins stay signed in.
+- Shop details are stored in the database, so a new app version does not overwrite them.
+
 ## 1. Login
 
 Sign in with your email and password. There is no PIN.
@@ -51,9 +62,9 @@ flowchart TD
     A[Open Inventory] --> B[Click Add Item]
     B --> C[Enter name]
     C --> D[Choose unit: g, kg, ml, l, piece, plate, bottle, and so on]
-    D --> E[Set low-stock threshold]
+    D --> E[Set low-stock threshold and cost per unit]
     E --> F{Opening stock to add now?}
-    F -- Yes --> G[Enter quantity and optional purchase cost] --> H[Save]
+    F -- Yes --> G[Enter opening quantity] --> H[Save]
     F -- No --> H
     H --> I[Ingredient appears in the table with status]
 ```
@@ -94,7 +105,8 @@ flowchart TD
 ```
 
 Rules to know:
-- Wastage needs a reason.
+- Stock In can also set the cost per unit. That cost is used for food cost and profit in Reports.
+- Wastage needs a reason. In Reports its value is the lost quantity times the cost per unit.
 - Physical Count needs a reason. It sets stock to the counted figure.
 - Stock cannot go below zero. The app will block a change that would make it negative.
 - Every change is recorded in the stock history. Old entries cannot be edited.
@@ -127,7 +139,7 @@ flowchart TD
 What happens when you save a bill:
 - The app works out prices and tax itself. The browser cannot change a price.
 - Each bill gets the next number, starting from 1001.
-- If stock is switched on, the recipe amounts are taken out in the same step. If any ingredient is short, the whole bill is rejected and nothing is saved.
+- If stock is switched on, the recipe amounts are taken out in the same step. If any ingredient is short, the whole bill is rejected and nothing is saved. The message names the ingredient, for example: "Not enough paneer in stock. This bill needs 450 g, but only 300 g is left. Bill not saved."
 
 The stock badge on each dish shows how many plates can still be made. A dish with no recipe shows "Always ready."
 
@@ -175,7 +187,7 @@ Users requires SuperAdmin or Admin.
 |---|---|
 | SuperAdmin | Everything, including cancelling bills and managing users |
 | Admin | Everything SuperAdmin does, except changing the SuperAdmin |
-| Manager | Menu, Inventory, New Bill, Orders, Dashboard |
+| Manager | Menu, Inventory, New Bill, Orders, Dashboard, Reports |
 | Employee | New Bill and viewing the bills they made |
 
 ```mermaid
@@ -189,14 +201,43 @@ flowchart TD
 
 Users are deactivated rather than deleted, so old bills keep their cashier name.
 
+## 11. Reports (Admin and Manager)
+
+Reports shows the money side of the shop: food cost, profit per dish, wastage, and the daily cash count. Employees do not see this tab.
+
+```mermaid
+flowchart TD
+    A[Open Reports] --> B{Choose period}
+    B --> C[Today]
+    B --> D[Last 7 days]
+    B --> E[Last 30 days]
+    C --> F[Read profit per dish, food cost and wastage]
+    D --> F
+    E --> F
+    F --> G{Cash closed for today?}
+    G -- No --> H[Count the cash in the drawer] --> I[Add a note if needed] --> J[Close cash]
+    J --> K[Difference is saved]
+    G -- Yes --> L[Nothing more to do]
+```
+
+Rules to know:
+- Expected cash is the total of today's paid cash bills. Cancelled bills are not counted.
+- Each day can be closed once. A negative difference means cash is short.
+- Profit per plate is the price before tax minus food cost per plate. Food cost needs a recipe for the dish and a cost per unit for each ingredient.
+- A dish with no recipe shows "No recipe" and is left out of the food cost percentage.
+
 ## Troubleshooting
 
 - Bill says "not enough stock": top up the ingredient with Stock In, or switch off stock deduction for that sale.
 - A dish shows "Always ready": it has no recipe. Add one in Inventory.
 - Ingredient unit is missing from a recipe: pick the ingredient first. The unit list follows its family.
 - Menu or bills do not show new data: refresh the page. Check that the Online badge shows in the header.
+- Signed out after a break: staff are signed out after 12 hours with no activity. Sign in again.
+- No Reports tab: only Admin and Manager can see Reports.
+- Food cost shows "No recipe": add a recipe for that dish in Inventory.
 
 ## Before the first real day
 
-- Replace the sample shop name, address, and GSTIN in `web/src/brand.js`.
+- Check the shop name, tagline, address, and GSTIN in Settings. They are stored in the database, so deploys do not change them.
+- Enter a cost per unit for each ingredient, so Reports can show food cost and profit.
 - In Supabase, turn on leaked-password protection under Authentication settings.

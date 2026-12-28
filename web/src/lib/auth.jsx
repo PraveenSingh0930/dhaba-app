@@ -1,5 +1,9 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import { supabase } from './supabase'
+import { STAFF_IDLE_HOURS } from './config'
+
+const LAST_ACTIVE_KEY = 'dhaba-last-active'
+const IDLE_MS = STAFF_IDLE_HOURS * 60 * 60 * 1000
 
 const AuthContext = createContext(null)
 
@@ -39,6 +43,39 @@ export function AuthProvider({ children }) {
     return () => listener.subscription.unsubscribe()
   }, [])
 
+  // Staff sessions end after STAFF_IDLE_HOURS of no activity. Admins stay signed in.
+  const isStaff = !!session && !!profile && !profile.is_platform_admin && profile.role !== 'admin'
+  useEffect(() => {
+    if (!isStaff) return
+    const write = () => localStorage.setItem(LAST_ACTIVE_KEY, String(Date.now()))
+    const checkIdle = () => {
+      const last = Number(localStorage.getItem(LAST_ACTIVE_KEY)) || Date.now()
+      if (Date.now() - last > IDLE_MS) {
+        localStorage.removeItem(LAST_ACTIVE_KEY)
+        supabase.auth.signOut()
+      }
+    }
+    let lastWrite = 0
+    const onActivity = () => {
+      const now = Date.now()
+      if (now - lastWrite > 30000) {
+        lastWrite = now
+        write()
+      }
+    }
+    checkIdle()
+    write()
+    const events = ['pointerdown', 'keydown', 'touchstart', 'scroll']
+    events.forEach((e) => window.addEventListener(e, onActivity, { passive: true }))
+    document.addEventListener('visibilitychange', checkIdle)
+    const timer = setInterval(checkIdle, 60000)
+    return () => {
+      events.forEach((e) => window.removeEventListener(e, onActivity))
+      document.removeEventListener('visibilitychange', checkIdle)
+      clearInterval(timer)
+    }
+  }, [isStaff])
+
   const value = {
     session,
     profile,
@@ -48,6 +85,7 @@ export function AuthProvider({ children }) {
     signOut: async () => {
       setSigningOut(true)
       try {
+        localStorage.removeItem(LAST_ACTIVE_KEY)
         await supabase.auth.signOut()
       } finally {
         setSigningOut(false)
