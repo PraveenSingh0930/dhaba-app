@@ -46,15 +46,24 @@ export function SkeletonRows({ rows = 6, className = '' }) {
   )
 }
 
-// Full-screen placeholder for a whole screen (used before the shop loads)
+// Full-screen loader shown before the shop opens: logo in a spinning ring, a moving bar and the label
 export function ScreenLoader({ label = 'Loading...' }) {
   return (
-    <main className="min-h-screen bg-surface flex flex-col items-center justify-center gap-space-md p-6" role="status" aria-label={label}>
-      <div className="w-full max-w-sm flex flex-col items-center gap-space-md">
-        <Skeleton className="h-14 w-14 rounded-2xl" />
-        <Skeleton className="h-5 w-40" />
-        <Skeleton className="h-3 w-56" />
-        <p className="font-body-sm text-body-sm text-on-surface-variant mt-2">{label}</p>
+    <main
+      className="min-h-dvh flex items-center justify-center p-6 bg-gradient-to-br from-surface via-primary-fixed/30 to-surface"
+      role="status"
+      aria-live="polite"
+      aria-label={label}
+    >
+      <div className="w-full max-w-xs flex flex-col items-center gap-space-md rounded-3xl bg-surface-container-lowest px-8 py-10 text-center shadow-xl">
+        <div className="relative flex h-28 w-28 items-center justify-center">
+          <span className="absolute inset-0 rounded-full border-[5px] border-primary-fixed border-t-primary animate-spin" />
+          <img src="/favicon.svg" alt="" className="h-16 w-16 rounded-2xl shadow-md" />
+        </div>
+        <p className="font-headline-md text-headline-md text-on-surface">{label}</p>
+        <div className="h-1.5 w-44 overflow-hidden rounded-full bg-surface-container">
+          <div className="bar-slide h-full w-1/3 rounded-full bg-primary" />
+        </div>
       </div>
     </main>
   )

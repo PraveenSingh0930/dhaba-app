@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { supabase } from '../lib/supabase'
 import Icon from '../components/Icon'
 import Spinner from '../components/Spinner'
@@ -9,6 +10,8 @@ import { loadQueue, queueBill, removeQueued, syncQueue, isNetworkError } from '.
 import { PageSkeleton } from '../components/Skeleton'
 import { useToastError } from '../lib/toast'
 import { t } from '../lib/i18n'
+import { useConfirm } from '../lib/confirm'
+import { maxDiscountPct } from '../lib/permissions'
 
 // The shop's calendar day in India. Dishes marked sold out are sold out for this day only.
 const todayKey = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
@@ -29,24 +32,24 @@ const ProductCard = memo(function ProductCard({ item, out, soldOut, stock, categ
         <h3 className="font-headline-sm text-headline-sm text-on-surface leading-snug">{item.name}</h3>
         <p className="font-body-sm text-body-sm text-on-surface-variant line-clamp-1">{category}</p>
       </div>
-      <div className="flex items-center justify-between gap-2 mt-space-md pt-space-xs">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="font-numeric-pos-md text-numeric-pos-md text-on-surface">{rupeesShort(item.price)}</span>
+      <div className="mt-space-md flex flex-col gap-2 pt-space-xs">
+        <div className="flex items-center justify-between gap-2">
+          <span className="whitespace-nowrap font-numeric-pos-md text-numeric-pos-md text-on-surface">{rupeesShort(item.price)}</span>
           <button
             onClick={() => onToggleSoldOut(item.id, !soldOut)}
             title={soldOut ? t('Put back on sale') : t('Mark sold out for today')}
-            className={`px-2 py-0.5 rounded font-label-sm text-label-sm ${soldOut ? 'bg-surface-container-high text-on-surface' : 'bg-surface-container-low text-on-surface-variant hover:text-error'}`}
+            className={`whitespace-nowrap rounded-md px-2.5 py-1 font-label-sm text-label-sm ${soldOut ? 'bg-surface-container-high text-on-surface' : 'bg-surface-container-low text-on-surface-variant hover:text-error'}`}
           >
-            {soldOut ? t('Undo') : '86'}
+            {soldOut ? t('Undo') : t('Sold out')}
           </button>
         </div>
         {qty > 0 ? (
-          <div className="flex items-center bg-primary-fixed rounded-lg">
-            <button onClick={() => onQty(item.id, qty - 1)} aria-label={t('Remove one')} className="w-10 h-10 flex items-center justify-center rounded-lg text-on-primary-fixed hover:bg-primary hover:text-on-primary transition-colors">
+          <div className="flex h-11 w-full items-center justify-between rounded-lg bg-primary-fixed p-1">
+            <button onClick={() => onQty(item.id, qty - 1)} aria-label={t('Remove one')} className="flex h-9 w-11 items-center justify-center rounded-md text-on-primary-fixed transition-colors hover:bg-primary hover:text-on-primary">
               <Icon name="remove" className="text-[18px]" />
             </button>
-            <span className="w-7 text-center font-label-md text-label-md text-on-primary-fixed">{qty}</span>
-            <button onClick={() => onAdd(item.id)} disabled={out || soldOut} aria-label={t('Add one')} className="w-10 h-10 flex items-center justify-center rounded-lg text-on-primary-fixed hover:bg-primary hover:text-on-primary transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
+            <span className="font-label-lg text-label-lg text-on-primary-fixed">{qty}</span>
+            <button onClick={() => onAdd(item.id)} disabled={out || soldOut} aria-label={t('Add one')} className="flex h-9 w-11 items-center justify-center rounded-md text-on-primary-fixed transition-colors hover:bg-primary hover:text-on-primary disabled:cursor-not-allowed disabled:opacity-50">
               <Icon name="add" className="text-[18px]" />
             </button>
           </div>
@@ -54,9 +57,9 @@ const ProductCard = memo(function ProductCard({ item, out, soldOut, stock, categ
           <button
             onClick={() => onAdd(item.id)}
             disabled={out || soldOut}
-            className="min-h-10 bg-primary-fixed hover:bg-primary text-on-primary-fixed hover:text-on-primary px-space-md rounded-lg font-label-md text-label-md flex items-center gap-1 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex h-11 w-full items-center justify-center gap-1.5 rounded-lg bg-primary-fixed font-label-md text-label-md text-on-primary-fixed transition-colors hover:bg-primary hover:text-on-primary disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <Icon name="add" className="text-[16px]" /> {t('Add')}
+            <Icon name="add" className="text-[18px]" /> {t('Add')}
           </button>
         )}
       </div>
@@ -122,7 +125,9 @@ const PAYMENTS = [
 ]
 
 export default function Billing({ me, tenant }) {
+  const confirm = useConfirm()
   const [categories, setCategories] = useState([])
+  const [discountInput, setDiscountInput] = useState('')
   const [items, setItems] = useState([])
   const [recipes, setRecipes] = useState([])
   const [ingredients, setIngredients] = useState([])
@@ -143,6 +148,7 @@ export default function Billing({ me, tenant }) {
   const [message, setMessage] = useState('')
   const [bill, setBill] = useState(null) // last bill, shown on the receipt
   const [sheetOpen, setSheetOpen] = useState(false) // phones: cart opens as a sheet
+  const [paidCheck, setPaidCheck] = useState(null) // bill waiting for the cashier's payment answer
   const [online, setOnline] = useState(() => navigator.onLine)
   const [pending, setPending] = useState(() => loadQueue(tenant.id))
   const syncing = useRef(false)
@@ -223,17 +229,34 @@ export default function Billing({ me, tenant }) {
     .map(([itemId, qty]) => ({ item: byId[itemId], qty }))
   const itemCount = lines.reduce((sum, l) => sum + l.qty, 0)
 
-  // Totals shown on screen. The database recalculates them when the bill is saved.
-  const subtotal = lines.reduce((sum, l) => sum + Number(l.item.price) * l.qty, 0)
-  const tax = lines.reduce((sum, l) => sum + Math.round(Number(l.item.price) * l.qty * Number(l.item.tax_percent)) / 100, 0)
-  const grand = Math.round(subtotal + tax)
-  const roundOff = grand - (subtotal + tax)
+  // Discount: admin up to 100%, manager up to 10%. The database checks the same cap when the bill is saved.
+  const maxDiscount = maxDiscountPct(me.role)
+  const discountPct = Math.min(Math.max(Number(discountInput) || 0, 0), maxDiscount)
+
+  // Totals shown on screen. The database recalculates them with the same steps when the bill is saved.
+  const cents = (x) => Math.round(x * 100) / 100
+  const priced = lines.map((l) => {
+    const gross = Number(l.item.price) * l.qty
+    const discount = cents((gross * discountPct) / 100)
+    const net = gross - discount
+    return { gross, discount, tax: cents((net * Number(l.item.tax_percent)) / 100) }
+  })
+  const subtotal = priced.reduce((sum, p) => sum + p.gross, 0)
+  const discountTotal = priced.reduce((sum, p) => sum + p.discount, 0)
+  const tax = priced.reduce((sum, p) => sum + p.tax, 0)
+  const grand = Math.round(subtotal - discountTotal + tax)
+  const roundOff = grand - (subtotal - discountTotal + tax)
+
+  // A new or cleared cart starts without a discount
+  useEffect(() => {
+    if (lines.length === 0) setDiscountInput('')
+  }, [lines.length])
 
   const draft = lines.length
     ? {
         billNo: null,
         lines: lines.map((l) => ({ name: l.item.name, qty: l.qty, price: Number(l.item.price), amount: Number(l.item.price) * l.qty })),
-        subtotal, tax, roundOff, total: grand,
+        subtotal, discount: discountTotal, discountPct, tax, roundOff, total: grand,
         orderType, table: table.trim(), payment, deducted: deduct,
         customerName: payment === 'udhaar' ? customer?.name ?? null : null,
         when: new Date(), cashier: me.full_name,
@@ -302,19 +325,33 @@ export default function Billing({ me, tenant }) {
       payment,
       deduct,
       customerId: payment === 'udhaar' ? customer.id : null,
+      discountPct,
       ref,
     }
 
+    // Print first, then ask whether the payment came in. Stock is updated only after Yes.
+    setBill({ ...draft, billNo: null, when: new Date() })
+    setTimeout(() => {
+      window.print()
+      setPaidCheck({ payload, draft, grand, itemCount, customer })
+    }, 300)
+  }
+
+  async function confirmPaid() {
+    const { payload, draft: d, grand: g, itemCount: n, customer: c } = paidCheck
+    setPaidCheck(null)
+    setError('')
     setBusy(true)
     const { data, error } = await supabase.rpc('create_bill', {
       p_tenant_id: tenant.id,
       p_lines: payload.lines,
-      p_order_type: orderType,
-      p_table: table,
-      p_payment: payment,
-      p_deduct: deduct,
+      p_order_type: payload.orderType,
+      p_table: payload.table,
+      p_payment: payload.payment,
+      p_deduct: payload.deduct,
       p_customer_id: payload.customerId,
-      p_client_ref: ref,
+      p_client_ref: payload.ref,
+      p_discount_pct: payload.discountPct ?? 0,
     })
     setBusy(false)
 
@@ -322,32 +359,42 @@ export default function Billing({ me, tenant }) {
       // No connection: keep the bill on this phone. The same ref means it is never saved twice.
       queueBill(tenant.id, {
         ...payload,
-        summary: { total: grand, count: itemCount, customer: customer?.name ?? null, payment },
+        summary: { total: g, count: n, customer: c?.name ?? null, payment: payload.payment },
       })
       refreshPending()
-      setBill({ ...draft, billNo: null, pending: true, when: new Date() })
+      setBill({ ...d, billNo: null, pending: true, when: new Date() })
       setCart({})
       setTable('')
       setCustomer(null)
       setSheetOpen(false)
       setMessage(t('No internet. The bill is saved on this phone and will be sent when it is back.'))
-      setTimeout(() => window.print(), 300)
       return
     }
     if (error) return setError(error.message)
 
     const row = data[0]
-    setBill({ ...draft, billNo: row.out_bill_no, total: Number(row.out_grand_total), when: new Date() })
+    setBill({ ...d, billNo: row.out_bill_no, total: Number(row.out_grand_total), when: new Date() })
     setCart({})
     setTable('')
     setCustomer(null)
     setSheetOpen(false)
     setMessage(t('Bill #{no} saved', { no: row.out_bill_no }))
     load()
-    setTimeout(() => window.print(), 300)
   }
 
-  function discardPending(ref) {
+  function notPaid() {
+    setPaidCheck(null)
+    setBill(null)
+    setMessage(t('Bill not saved. Your cart is still here.'))
+  }
+
+  async function discardPending(ref) {
+    const ok = await confirm({
+      title: t('Discard this offline bill?'),
+      message: t('It has not been sent yet. It will be removed from this phone and cannot be recovered.'),
+      confirmLabel: t('Discard'),
+    })
+    if (!ok) return
     removeQueued(tenant.id, ref)
     refreshPending()
   }
@@ -443,6 +490,36 @@ export default function Billing({ me, tenant }) {
           <span>{t('Subtotal')}</span>
           <span className="font-numeric-pos-md text-on-surface">{rupees(subtotal)}</span>
         </div>
+        {maxDiscount > 0 && lines.length > 0 && (
+          <div className="flex items-center justify-between gap-2 font-body-sm text-body-sm text-on-surface-variant">
+            <label htmlFor="bill-discount">{t('Discount')}</label>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-on-surface-variant">{t('Max {max}%', { max: maxDiscount })}</span>
+              <div className="flex items-center rounded-lg border border-outline-variant bg-surface-container-lowest pr-2">
+                <input
+                  id="bill-discount"
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  max={maxDiscount}
+                  step="0.5"
+                  placeholder="0"
+                  value={discountInput}
+                  onChange={(e) => setDiscountInput(e.target.value)}
+                  onBlur={() => setDiscountInput(discountPct ? String(discountPct) : '')}
+                  className="w-16 bg-transparent px-2 py-1.5 text-right font-numeric-pos-md text-on-surface outline-none"
+                />
+                <span className="text-on-surface-variant">%</span>
+              </div>
+            </div>
+          </div>
+        )}
+        {discountTotal > 0 && (
+          <div className="flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
+            <span>{t('Discount ({pct}%)', { pct: discountPct })}</span>
+            <span className="font-body-md text-body-md text-success">-{rupees(discountTotal)}</span>
+          </div>
+        )}
         {tax > 0 && (
           <div className="flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
             <span>{t('Tax')}</span>
@@ -537,7 +614,7 @@ export default function Billing({ me, tenant }) {
           </div>
           <div className="h-4 w-px bg-surface-variant" />
           <button
-            onClick={() => { setCart({}); setTable(''); setCustomer(null) }}
+            onClick={() => { setCart({}); setTable(''); setCustomer(null); setDiscountInput('') }}
             className="px-space-sm py-1 font-label-md text-label-md text-secondary hover:text-error transition-colors flex items-center gap-1"
           >
             <Icon name="restart_alt" className="text-[16px]" /> {t('Reset')}
@@ -653,6 +730,23 @@ export default function Billing({ me, tenant }) {
           )}
         </section>
       </div>
+
+      {/* The bill to print. Always in the page, so it prints on phones too (the screen hides the desktop receipt there). */}
+      {createPortal(<div id="print-receipt">{shown && <Receipt {...shown} shop={tenant} />}</div>, document.body)}
+
+      {paidCheck && (
+        <div className="fixed inset-0 z-[60] bg-inverse-surface/60 flex items-center justify-center p-4">
+          <div role="alertdialog" aria-modal="true" aria-labelledby="paid-check-title" className="bg-surface-container-lowest rounded-2xl shadow-xl p-space-lg w-full max-w-sm text-center">
+            <Icon name="payments" className="text-[40px] text-primary" />
+            <h2 id="paid-check-title" className="font-headline-md text-headline-md mt-2">{t('Payment received?')}</h2>
+            <p className="font-body-md text-body-md text-on-surface-variant mt-1">{t('Amount: {amt}. Stock is updated only after you confirm.', { amt: rupees(paidCheck.grand) })}</p>
+            <div className="grid grid-cols-2 gap-3 mt-5">
+              <button onClick={notPaid} disabled={busy} className="py-3 rounded-lg bg-surface-container-high text-on-surface font-label-md text-label-md disabled:opacity-50">{t('No')}</button>
+              <button onClick={confirmPaid} disabled={busy} className="py-3 rounded-lg bg-primary text-on-primary font-label-md text-label-md disabled:opacity-50">{t('Yes, paid')}</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Phones: cart bar above the footer */}
       {itemCount > 0 && !sheetOpen && (

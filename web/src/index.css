@@ -220,16 +220,25 @@ span[class*="rounded-full"] {
   100% { background-position: 400px 0; }
 }
 .shimmer {
-  background-color: var(--color-surface-container);
+  background-color: var(--color-surface-container-high);
   background-image: linear-gradient(
     90deg,
     transparent 0%,
-    color-mix(in oklab, #ffffff 65%, transparent) 50%,
+    color-mix(in oklab, #ffffff 85%, transparent) 50%,
     transparent 100%
   );
   background-size: 800px 100%;
   background-repeat: no-repeat;
-  animation: shimmer 1.4s ease-in-out infinite;
+  animation: shimmer 1.2s ease-in-out infinite;
+}
+
+/* Indeterminate progress bar used by the loading screen */
+@keyframes bar-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(330%); }
+}
+.bar-slide {
+  animation: bar-slide 1.3s ease-in-out infinite;
 }
 
 /* Each screen fades and slides in when it is shown */
@@ -291,6 +300,13 @@ span[class*="rounded-full"] {
 /* Hindi: Devanagari font everywhere except the icon font */
 html[lang="hi"] body *:not(.material-symbols-outlined) {
   font-family: "Noto Sans Devanagari", "Inter", ui-sans-serif, system-ui, sans-serif !important;
+}
+
+/* Print copy lives on document.body; hide the whole app while printing so no screen content takes up pages */
+#print-receipt { display: none; }
+@media print {
+  #root { display: none !important; }
+  #print-receipt { display: block !important; }
 }
 
 /* Bill printing: 80 mm roll, plain paper */

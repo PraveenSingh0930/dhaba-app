@@ -4,15 +4,18 @@ import './index.css'
 import App from './App.jsx'
 import { AuthProvider } from './lib/auth'
 import { ToastProvider } from './lib/toast'
+import { ConfirmProvider } from './lib/confirm'
 import { I18nProvider } from './lib/i18n'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <I18nProvider>
       <ToastProvider>
-        <AuthProvider>
-          <App />
-        </AuthProvider>
+        <ConfirmProvider>
+          <AuthProvider>
+            <App />
+          </AuthProvider>
+        </ConfirmProvider>
       </ToastProvider>
     </I18nProvider>
   </StrictMode>,

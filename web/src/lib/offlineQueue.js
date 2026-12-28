@@ -53,6 +53,7 @@ export async function syncQueue(tenantId) {
       p_deduct: bill.deduct,
       p_customer_id: bill.customerId ?? null,
       p_client_ref: bill.ref,
+      p_discount_pct: bill.discountPct ?? 0,
     })
     if (error) {
       if (isNetworkError(error)) break

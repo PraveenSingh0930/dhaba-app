@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
+import SortSelect from '../components/SortSelect'
 import { supabase } from '../lib/supabase'
 import Icon from '../components/Icon'
 import Spinner from '../components/Spinner'
@@ -8,6 +10,7 @@ import { rupees, rupeesShort, dateTime, localDate, startOfLocalDay, endOfLocalDa
 import { OrdersSkeleton } from '../components/Skeleton'
 import { useToastError } from '../lib/toast'
 import { t } from '../lib/i18n'
+import { useConfirm } from '../lib/confirm'
 
 const PAY = {
   upi: { label: 'UPI / QR', icon: 'qr_code_2' },
@@ -31,9 +34,28 @@ function bounds(range) {
 
 const typeText = (o) => (o.order_type === 'dine_in' ? `${t("Dine-in")} ${o.table_label ?? ''}`.trim() : 'Takeaway')
 
+const ORDER_SORTS = [
+  { id: 'latest', label: 'Latest' },
+  { id: 'oldest', label: 'Oldest' },
+  { id: 'high', label: 'Amount: high to low' },
+  { id: 'low', label: 'Amount: low to high' },
+]
+
+function sortRows(list, sort) {
+  const copy = [...list]
+  const time = (r) => new Date(r.created_at).getTime()
+  const amount = (r) => Number(r.grand_total)
+  if (sort === 'oldest') return copy.sort((a, b) => time(a) - time(b))
+  if (sort === 'high') return copy.sort((a, b) => amount(b) - amount(a))
+  if (sort === 'low') return copy.sort((a, b) => amount(a) - amount(b))
+  return copy.sort((a, b) => time(b) - time(a))
+}
+
 export default function Orders({ me, tenant }) {
+  const confirm = useConfirm()
   const [range, setRange] = useState('today')
   const [filter, setFilter] = useState('all')
+  const [sort, setSort] = useState('latest')
   const [search, setSearch] = useState('')
   const [rows, setRows] = useState([])
   const [selectedId, setSelectedId] = useState(null)
@@ -63,7 +85,7 @@ export default function Orders({ me, tenant }) {
     const b = bounds(range)
     const { data, error } = await supabase
       .from('orders')
-      .select('id, bill_no, order_type, table_label, subtotal, tax_total, round_off, grand_total, payment_method, stock_deducted, status, cancelled_at, cancel_reason, created_at, order_items(item_name, unit_price, qty, line_total), profiles!created_by(full_name)')
+      .select('id, bill_no, order_type, table_label, discount_total, discount_pct, subtotal, tax_total, round_off, grand_total, payment_method, stock_deducted, status, cancelled_at, cancel_reason, created_at, order_items(item_name, unit_price, qty, line_total), profiles!created_by(full_name)')
       .eq('tenant_id', tenant.id)
       .gte('created_at', startOfLocalDay(b.from))
       .lte('created_at', endOfLocalDay(b.to))
@@ -103,6 +125,7 @@ export default function Orders({ me, tenant }) {
       (r.profiles?.full_name || '').toLowerCase().includes(q)
     )
   })
+  const sorted = sortRows(shown, sort)
   const paidCount = rows.filter((r) => r.status === 'paid').length
   const cancelledCount = rows.filter((r) => r.status === 'cancelled').length
 
@@ -110,7 +133,8 @@ export default function Orders({ me, tenant }) {
     setError('')
     setMessage('')
     if (!reason.trim()) return setError(t("Enter a reason for cancelling the bill."))
-    if (!window.confirm(t("Cancel bill #{no} and put its stock back?", { no: selected.bill_no }))) return
+    const ok = await confirm({ title: t("Cancel this bill?"), message: t("Cancel bill #{no} and put its stock back?", { no: selected.bill_no }), confirmLabel: t("Cancel bill") })
+    if (!ok) return
     setCancelling(true)
     const { error } = await supabase.rpc('cancel_bill', { p_order: selected.id, p_reason: reason.trim() })
     setCancelling(false)
@@ -178,13 +202,10 @@ export default function Orders({ me, tenant }) {
               <span className="h-1 w-1 rounded-full bg-secondary" />
               <span className="font-body-sm text-body-sm text-secondary">Showing {shown.length} of {rows.length} records</span>
             </div>
-            <div className="flex items-center gap-1 text-primary">
-              <Icon name="swap_vert" className="text-[16px]" />
-              <span className="font-label-sm text-label-sm">{t("Sort: Latest")}</span>
-            </div>
+            <SortSelect value={sort} onChange={setSort} options={ORDER_SORTS} />
           </div>
 
-          {shown.map((r) => {
+          {sorted.map((r) => {
             const active = r.id === selectedId
             const cancelled = r.status === 'cancelled'
             return (
@@ -369,12 +390,15 @@ export default function Orders({ me, tenant }) {
                 )}
               </div>
 
-              {/* Hidden until printing */}
-              <div className="hidden print:block">
-                <Receipt
+              {/* Print copy: lives on document.body so it prints alone (see index.css) */}
+              {createPortal(
+                <div id="print-receipt">
+                  <Receipt
                   billNo={selected.bill_no}
-                  lines={selected.order_items.map((i) => ({ name: i.item_name, qty: i.qty, price: Number(i.unit_price), amount: Number(i.line_total) }))}
-                  subtotal={Number(selected.subtotal)}
+                  lines={selected.order_items.map((i) => ({ name: i.item_name, qty: i.qty, price: Number(i.unit_price), amount: Number(i.unit_price) * i.qty }))}
+                  subtotal={Number(selected.subtotal) + Number(selected.discount_total)}
+                  discount={Number(selected.discount_total)}
+                  discountPct={Number(selected.discount_pct)}
                   tax={Number(selected.tax_total)}
                   roundOff={Number(selected.round_off)}
                   total={Number(selected.grand_total)}
@@ -385,8 +409,10 @@ export default function Orders({ me, tenant }) {
                   when={new Date(selected.created_at)}
                   cashier={selected.profiles?.full_name}
                   shop={tenant}
-                />
-              </div>
+                  />
+                </div>,
+                document.body,
+              )}
             </>
           ) : (
             <div className="bg-surface-container-lowest p-space-lg rounded-xl text-sm text-on-surface-variant">{t("Select a bill to see its details.")}</div>

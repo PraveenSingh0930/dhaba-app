@@ -5,10 +5,12 @@ import Icon from './Icon'
 import Spinner from './Spinner'
 import { useToastError } from '../lib/toast'
 import { t } from '../lib/i18n'
+import { useConfirm } from '../lib/confirm'
 
 // Each person connects their own Telegram chat and picks which alerts they get.
 // Admins can also get cash shortages. Managers get low-stock alerts only.
 export function MyTelegramAlerts({ tenant, isAdmin }) {
+  const confirm = useConfirm()
   const { profile } = useAuth()
   const [mine, setMine] = useState(undefined) // undefined = loading, null = not connected
   const [stock, setStock] = useState(true)
@@ -90,7 +92,8 @@ export function MyTelegramAlerts({ tenant, isAdmin }) {
   }
 
   async function disconnect() {
-    if (!window.confirm(t('Stop sending Telegram alerts to your chat?'))) return
+    const ok = await confirm({ title: t('Stop Telegram alerts?'), message: t('Stop sending Telegram alerts to your chat?'), confirmLabel: t('Stop alerts') })
+    if (!ok) return
     setError('')
     setBusy(true)
     const { error } = await supabase.rpc('remove_my_telegram', { p_tenant: tenant.id })
@@ -174,6 +177,7 @@ export function MyTelegramAlerts({ tenant, isAdmin }) {
 
 // Admin view in Settings: every chat connected to this shop, with a remove button
 export function ShopTelegramChats({ tenant }) {
+  const confirm = useConfirm()
   const [rows, setRows] = useState(null)
   const [busyId, setBusyId] = useState(null)
   const [, setError] = useToastError()
@@ -194,7 +198,8 @@ export function ShopTelegramChats({ tenant }) {
   }, [tenant.id])
 
   async function remove(row) {
-    if (!window.confirm(t('Remove this chat from alerts?'))) return
+    const ok = await confirm({ title: t('Remove this chat?'), message: t('Remove this chat from alerts?'), confirmLabel: t('Remove') })
+    if (!ok) return
     setBusyId(row.id)
     const { error } = await supabase.rpc('remove_telegram_subscription', { p_id: row.id })
     setBusyId(null)
@@ -211,7 +216,7 @@ export function ShopTelegramChats({ tenant }) {
       {rows === null ? (
         <Spinner />
       ) : rows.length === 0 ? (
-        <p className="font-body-md text-body-md text-on-surface-variant">{t('No chats connected yet. Admins and Managers connect their own from Reports.')}</p>
+        <p className="font-body-md text-body-md text-on-surface-variant">{t('No chats connected yet. Each admin and manager connects their own chat.')}</p>
       ) : (
         <ul className="flex flex-col divide-y divide-surface-container">
           {rows.map((r) => (

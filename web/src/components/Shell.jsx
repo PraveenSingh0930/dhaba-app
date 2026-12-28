@@ -26,6 +26,11 @@ const shiftLabel = () => (new Date().getHours() < 16 ? t('Shift 1 • Lunch') : 
 // Stitch header and status bar around every screen.
 // Wide screens: tabs in the header. Phones: a side menu opened from the ☰ button.
 export default function Shell({ profile, tenant, tabs, page, onNavigate, onSignOut, signingOut, children }) {
+  // Each screen starts at the top when you switch to it, instead of keeping the previous scroll position
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+  }, [page])
+
   const online = useOnline()
   const [menuOpen, setMenuOpen] = useState(false)
   const name = profile.full_name || t("Staff")
@@ -178,17 +183,13 @@ export default function Shell({ profile, tenant, tabs, page, onNavigate, onSignO
         <div key={page} className="pt-2 pb-8 page-enter">{children}</div>
       </main>
 
-      <footer className="fixed bottom-0 left-0 right-0 w-full z-40 bg-surface-container-lowest shadow-[0_-1px_8px_rgba(0,0,0,0.04)] h-10 px-gutter flex items-center justify-between no-print">
+      <footer className="fixed bottom-0 left-0 right-0 w-full z-40 bg-surface-container-lowest shadow-[0_-1px_8px_rgba(0,0,0,0.04)] h-8 px-gutter flex items-center justify-between no-print">
         <div className="flex items-center gap-space-xs min-w-0">
           <Icon name="person" className="text-on-surface-variant text-[18px]" />
           <span className="font-label-sm text-label-sm text-on-surface truncate">Signed in as {name}</span>
         </div>
         <div className="flex items-center gap-space-md shrink-0">
-          <span className="hidden sm:inline font-body-sm text-body-sm text-on-surface-variant">DhabaPOS {BRAND.version} • Highway Edition</span>
-          <div className="flex items-center gap-space-xs">
-            <Icon name={online ? 'cloud_done' : 'cloud_off'} className={`text-[16px] ${online ? 'text-tertiary-container' : 'text-error'}`} />
-            <span className="font-label-sm text-label-sm text-on-surface-variant">{online ? t("Synced") : t("Offline")}</span>
-          </div>
+          <span className="hidden sm:inline font-body-sm text-body-sm text-on-surface-variant">DhabaPOS {BRAND.version}</span>
         </div>
       </footer>
     </div>

@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { navigate } from '../lib/router'
 import { fetchBranding, applyTheme, resetTheme, setTabIcon } from '../lib/tenant'
-import { canManageUsers, canSeeReports } from '../lib/permissions'
+import { canManageUsers, canSeeIncome, canSeeReports } from '../lib/permissions'
 import Shell from './Shell'
 import Icon from './Icon'
 import Spinner from './Spinner'
@@ -170,7 +170,7 @@ export default function ShopApp({ slug, page }) {
     { id: 'orders', label: t("Orders") },
     { id: 'udhaar', label: t("Udhaar") },
     { id: 'inventory', label: t("Inventory") },
-    { id: 'dashboard', label: t("Dashboard") },
+    ...(canSeeIncome(me.role) ? [{ id: 'dashboard', label: t("Dashboard") }] : []),
     { id: 'menu', label: t("Menu") },
     ...(canSeeReports(me.role) ? [{ id: 'reports', label: t("Reports") }] : []),
     ...(canManageUsers(me.role) ? [{ id: 'users', label: t("Users") }, { id: 'settings', label: t("Settings") }] : []),

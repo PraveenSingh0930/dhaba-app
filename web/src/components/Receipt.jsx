@@ -5,7 +5,7 @@ import { t, dateLocale } from '../lib/i18n'
 const PAY_LABEL = { upi: 'UPI / QR', cash: 'Cash', card: 'Card', udhaar: 'Udhaar' }
 
 // Thermal-style bill (80 mm). Uses the app language, so the printout matches the screen.
-export default function Receipt({ billNo, lines, subtotal, tax, roundOff, total, orderType, table, payment, deducted, when, cashier, shop, customerName, pending }) {
+export default function Receipt({ billNo, lines, subtotal, discount, discountPct, tax, roundOff, total, orderType, table, payment, deducted, when, cashier, shop, customerName, pending }) {
   const dine = orderType === 'dine_in'
   return (
     <div id="receipt" className="bg-white text-neutral-900 rounded-2xl shadow-md p-space-lg w-full max-w-[340px] mx-auto text-[12px] leading-snug">
@@ -57,6 +57,7 @@ export default function Receipt({ billNo, lines, subtotal, tax, roundOff, total,
 
       <div className="mt-space-sm pt-space-sm border-t border-dashed border-neutral-300 flex flex-col gap-1">
         <div className="flex justify-between"><span className="text-neutral-600">{t('Subtotal')}</span><span>{rupees(subtotal)}</span></div>
+        {discount > 0 && <div className="flex justify-between"><span className="text-neutral-600">{t('Discount')} ({discountPct}%)</span><span>-{rupees(discount)}</span></div>}
         {tax > 0 && <div className="flex justify-between"><span className="text-neutral-600">{t('Tax')}</span><span>{rupees(tax)}</span></div>}
         {Math.abs(roundOff) >= 0.005 && <div className="flex justify-between"><span className="text-neutral-600">{t('Round-off')}</span><span>{rupees(roundOff)}</span></div>}
         <div className="flex justify-between items-center mt-1 pt-2 border-t-2 border-double border-neutral-900">

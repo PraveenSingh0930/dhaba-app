@@ -13,8 +13,13 @@ export const canManageUsers = (role) => role === 'admin'
 // Admin and Manager can change the menu and stock; Employees only view it
 export const canManageMenu = (role) => role === 'admin' || role === 'manager'
 
-// Reports show food cost and cash: Admin and Manager only
-export const canSeeReports = (role) => role === 'admin' || role === 'manager'
+// Reports and the Dashboard show the shop's income and profit: Admin only
+export const canSeeReports = (role) => role === 'admin'
+export const canSeeIncome = (role) => role === 'admin'
+
+// Discount on a bill, in percent: Admin any amount, Manager up to 10, others none.
+// The database enforces the same cap in create_bill.
+export const maxDiscountPct = (role) => (role === 'admin' ? 100 : role === 'manager' ? 10 : 0)
 
 // Only the shop Admin can cancel bills
 export const canCancelBills = (role) => role === 'admin'

@@ -8,6 +8,8 @@ import Icon from '../components/Icon'
 import { PageSkeleton } from '../components/Skeleton'
 import { useToastError } from '../lib/toast'
 import { t } from '../lib/i18n'
+import { useConfirm } from '../lib/confirm'
+import SortSelect from '../components/SortSelect'
 
 const emptyItem = { id: null, category_id: '', name: '', price: '', tax_percent: '0', unit: 'plate', is_active: true }
 
@@ -19,12 +21,29 @@ const btnPrimary =
 const btnSecondary =
   'inline-flex items-center gap-2 px-space-lg py-2.5 rounded-lg bg-surface-container text-on-surface font-label-lg text-label-lg hover:bg-surface-container-high transition-colors'
 
+const ITEM_SORTS = [
+  { id: 'name', label: 'Name A to Z' },
+  { id: 'latest', label: 'Latest' },
+  { id: 'low', label: 'Price: low to high' },
+  { id: 'high', label: 'Price: high to low' },
+]
+
+function sortItems(list, sort) {
+  const copy = [...list]
+  if (sort === 'latest') return copy.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+  if (sort === 'low') return copy.sort((a, b) => Number(a.price) - Number(b.price))
+  if (sort === 'high') return copy.sort((a, b) => Number(b.price) - Number(a.price))
+  return copy.sort((a, b) => a.name.localeCompare(b.name))
+}
+
 export default function Menu({ me, tenant }) {
+  const confirm = useConfirm()
   const editable = canManageMenu(me.role)
   const [categories, setCategories] = useState([])
   const [items, setItems] = useState([])
   const [units, setUnits] = useState([])
   const [filter, setFilter] = useState('all')
+  const [sort, setSort] = useState('name')
   const [form, setForm] = useState(null) // null = closed, object = open (new or edit)
   const [showImport, setShowImport] = useState(false)
   const [newCategory, setNewCategory] = useState('')
@@ -38,7 +57,7 @@ export default function Menu({ me, tenant }) {
   async function load() {
     const [cats, its, uns] = await Promise.all([
       supabase.from('categories').select('id, name, sort_order, is_active').eq('tenant_id', tenant.id).order('sort_order').order('name'),
-      supabase.from('menu_items').select('id, category_id, name, price, tax_percent, unit, is_active').eq('tenant_id', tenant.id).order('name'),
+      supabase.from('menu_items').select('id, category_id, name, price, tax_percent, unit, is_active, created_at').eq('tenant_id', tenant.id).order('name'),
       supabase.from('units').select('code, label, family').order('family').order('code'),
     ])
     if (cats.error || its.error || uns.error) return fail(cats.error || its.error || uns.error)
@@ -60,6 +79,8 @@ export default function Menu({ me, tenant }) {
     return counts
   }, [items])
   const visibleItems = items.filter((i) => filter === 'all' || i.category_id === filter)
+  const selectedCategory = categories.find((c) => c.id === filter)
+  const sortedItems = sortItems(visibleItems, sort)
 
   function flash(text) {
     setMessage(text)
@@ -123,6 +144,33 @@ export default function Menu({ me, tenant }) {
 
   function openNew() {
     setForm({ ...emptyItem, category_id: filter !== 'all' ? filter : categories[0]?.id || '' })
+  }
+
+  async function deleteCategory(c) {
+    const ok = await confirm({
+      title: t('Delete category?'),
+      message: t('Delete "{name}"? Only empty categories can be deleted. This cannot be undone.', { name: c.name }),
+      confirmLabel: t('Delete'),
+    })
+    if (!ok) return
+    const { error } = await supabase.rpc('delete_category', { p_category: c.id })
+    if (error) return fail(error)
+    if (filter === c.id) setFilter('all')
+    flash(t("Category deleted"))
+    load()
+  }
+
+  async function deleteItem(i) {
+    const ok = await confirm({
+      title: t('Delete dish?'),
+      message: t('Delete "{name}" from the menu and its recipe? Dishes that were already sold cannot be deleted, turn them off instead.', { name: i.name }),
+      confirmLabel: t('Delete'),
+    })
+    if (!ok) return
+    const { error } = await supabase.rpc('delete_menu_item', { p_item: i.id })
+    if (error) return fail(error)
+    flash(t("Dish deleted"))
+    load()
   }
 
   async function toggleItem(i) {
@@ -212,54 +260,71 @@ export default function Menu({ me, tenant }) {
       {message && <p className="font-body-sm text-body-sm text-success">{message}</p>}
 
       {/* Categories */}
-      <div className="bg-surface-container-lowest rounded-xl shadow-sm p-space-lg flex flex-col gap-space-md">
-        <div className="flex flex-wrap items-center gap-space-sm">
-          <CategoryPill active={filter === 'all'} onClick={() => setFilter('all')} label={t("All")} count={items.length} />
-          {categories.map((c) => (
-            <div key={c.id} className="flex items-center gap-1">
-              <CategoryPill
-                active={filter === c.id}
-                onClick={() => setFilter(c.id)}
-                label={c.name}
-                count={countByCategory[c.id] || 0}
-                muted={!c.is_active}
-              />
-              {editable && (
-                <button
-                  onClick={() => run(`cat-${c.id}`, () => toggleCategory(c))}
-                  disabled={!!pending}
-                  title={c.is_active ? t("Hide category") : t("Show category")}
-                  className="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container disabled:opacity-50"
-                >
-                  {pending === `cat-${c.id}` ? <Spinner /> : <Icon name={c.is_active ? 'visibility' : 'visibility_off'} className="text-[18px]" />}
-                </button>
-              )}
-            </div>
-          ))}
+      {/* Categories: filter chips with edit and delete controls */}
+      <section className="bg-surface-container-lowest rounded-xl shadow-sm p-space-md sm:p-space-lg flex flex-col gap-space-md">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-label-lg text-label-lg text-on-surface">{t("Categories")}</h2>
+          <span className="font-label-sm text-label-sm text-on-surface-variant">{categories.length}</span>
         </div>
+
+        {/* Category dropdown with the selected category's actions beside it */}
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+          <select value={filter} onChange={(e) => setFilter(e.target.value)} aria-label={t("Choose category")} className={`${fieldClass} sm:w-72`}>
+            <option value="all">{t("All")} ({items.length})</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name} ({countByCategory[c.id] || 0}){c.is_active ? '' : ` · ${t("Hidden")}`}
+              </option>
+            ))}
+          </select>
+          {editable && selectedCategory && (
+            <div className="grid grid-cols-2 gap-2 sm:flex">
+              <button
+                onClick={() => run(`cat-${selectedCategory.id}`, () => toggleCategory(selectedCategory))}
+                disabled={!!pending}
+                className={`${btnSecondary} justify-center disabled:opacity-50`}
+              >
+                {pending === `cat-${selectedCategory.id}` ? <Spinner /> : <Icon name={selectedCategory.is_active ? 'visibility' : 'visibility_off'} className="text-[20px]" />}
+                {selectedCategory.is_active ? t("Hide category") : t("Show category")}
+              </button>
+              <button
+                onClick={() => run(`del-cat-${selectedCategory.id}`, () => deleteCategory(selectedCategory))}
+                disabled={!!pending}
+                className="inline-flex items-center justify-center gap-2 px-space-lg py-2.5 rounded-lg text-error bg-error-container/40 hover:bg-error-container font-label-lg text-label-lg disabled:opacity-50"
+              >
+                {pending === `del-cat-${selectedCategory.id}` ? <Spinner /> : <Icon name="delete" className="text-[20px]" />}
+                {t("Delete category")}
+              </button>
+            </div>
+          )}
+        </div>
+
         {editable && (
-          <form onSubmit={(e) => run('add-cat', () => addCategory(e))} className="flex flex-wrap gap-space-sm">
+          <form onSubmit={(e) => run('add-cat', () => addCategory(e))} className="flex flex-col sm:flex-row gap-2 pt-space-sm border-t border-surface-container">
             <input
               value={newCategory}
               onChange={(e) => setNewCategory(e.target.value)}
               placeholder={t("New category name")}
-              className={`${fieldClass} max-w-xs`}
+              className={`${fieldClass} flex-1`}
             />
-            <button disabled={!!pending} className={btnSecondary}>
-              {pending === 'add-cat' ? <Spinner /> : <Icon name="create_new_folder" className="text-[20px]" />} Add category
+            <button disabled={!!pending} className={`${btnSecondary} justify-center`}>
+              {pending === 'add-cat' ? <Spinner /> : <Icon name="create_new_folder" className="text-[20px]" />} {t("Add category")}
             </button>
           </form>
         )}
-      </div>
+      </section>
 
       {/* Dish cards */}
+      <div className="flex justify-end">
+        <SortSelect value={sort} onChange={setSort} options={ITEM_SORTS} />
+      </div>
       {visibleItems.length === 0 ? (
         <div className="bg-surface-container-lowest rounded-xl shadow-sm p-space-xl text-center font-body-md text-body-md text-on-surface-variant">
           No items here yet.{editable && ' Use "Add item" to create one.'}
         </div>
       ) : (
         <div className="grid gap-space-md sm:grid-cols-2 xl:grid-cols-3">
-          {visibleItems.map((i) => (
+          {sortedItems.map((i) => (
             <article
               key={i.id}
               className={`bg-surface-container-lowest rounded-xl shadow-sm p-space-lg flex flex-col gap-space-md border border-outline-variant/30 ${
@@ -305,6 +370,15 @@ export default function Menu({ me, tenant }) {
                       className="p-2 rounded-lg text-on-surface-variant hover:bg-surface-container disabled:opacity-50"
                     >
                       {pending === `item-${i.id}` ? <Spinner className="text-[20px]" /> : <Icon name={i.is_active ? 'visibility_off' : 'visibility'} className="text-[20px]" />}
+                    </button>
+                    <button
+                      onClick={() => run(`del-item-${i.id}`, () => deleteItem(i))}
+                      disabled={!!pending}
+                      title={t("Delete dish")}
+                      aria-label={t("Delete dish")}
+                      className="p-2 rounded-lg text-error hover:bg-error-container disabled:opacity-50"
+                    >
+                      {pending === `del-item-${i.id}` ? <Spinner className="text-[20px]" /> : <Icon name="delete" className="text-[20px]" />}
                     </button>
                   </div>
                 )}
@@ -386,21 +460,6 @@ export default function Menu({ me, tenant }) {
   )
 }
 
-function CategoryPill({ active, onClick, label, count, muted }) {
-  return (
-    <button
-      onClick={onClick}
-      className={`inline-flex items-center gap-2 px-space-md py-2 rounded-full font-label-lg text-label-lg transition-colors ${
-        active
-          ? 'bg-primary text-on-primary'
-          : 'bg-surface-container text-on-surface-variant hover:bg-surface-container-high'
-      } ${muted ? 'line-through opacity-60' : ''}`}
-    >
-      {label}
-      <span className={`px-1.5 rounded-full text-[11px] ${active ? 'bg-on-primary/20' : 'bg-surface-container-high'}`}>{count}</span>
-    </button>
-  )
-}
 
 function Dialog({ title, onClose, children }) {
   return (

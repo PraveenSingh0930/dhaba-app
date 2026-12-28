@@ -6,7 +6,6 @@ import { PageSkeleton } from '../components/Skeleton'
 import { useToastError } from '../lib/toast'
 import { rupees, qty as fmtQty, localDate, startOfLocalDay, endOfLocalDay, dateTime } from '../lib/format'
 import { t } from '../lib/i18n'
-import { MyTelegramAlerts } from '../components/TelegramSettings'
 
 const RANGES = [
   { id: 'today', label: 'Today', daysBack: 0 },
@@ -16,7 +15,16 @@ const RANGES = [
 
 // Admin and Manager only (the database enforces this too). Shows food cost, profit per dish,
 // wastage value, and the daily cash reconciliation.
-export default function Reports({ tenant, me }) {
+function MobileStat({ label, value, tone = '', className = '' }) {
+  return (
+    <div className={`min-w-0 ${className}`}>
+      <div className="font-label-sm text-label-sm text-on-surface-variant">{label}</div>
+      <div className={`font-body-md text-body-md text-on-surface break-words ${tone}`}>{value}</div>
+    </div>
+  )
+}
+
+export default function Reports({ tenant }) {
   const [range, setRange] = useState('7')
   const [data, setData] = useState(null)
   const [ready, setReady] = useState(false)
@@ -25,6 +33,7 @@ export default function Reports({ tenant, me }) {
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [, setError] = useToastError()
+  const [showAmounts, setShowAmounts] = useState(false)
 
   const daysBack = RANGES.find((r) => r.id === range).daysBack
   const from = startOfLocalDay(localDate(daysBack))
@@ -34,7 +43,7 @@ export default function Reports({ tenant, me }) {
   useEffect(() => {
     let cancelled = false
     async function load() {
-      const [ing, rec, uni, items, sales, waste, closings, cash] = await Promise.all([
+      const [ing, rec, uni, items, sales, waste, closings, cash, udOpen, udLedger, disc] = await Promise.all([
         supabase.from('ingredients').select('id, name, unit, unit_cost').eq('tenant_id', tenant.id),
         supabase.from('recipes').select('menu_item_id, ingredient_id, qty, unit').eq('tenant_id', tenant.id),
         supabase.from('units').select('code, factor'),
@@ -68,9 +77,23 @@ export default function Reports({ tenant, me }) {
           .eq('payment_method', 'cash')
           .gte('created_at', todayStart)
           .lte('created_at', to),
+        supabase.from('customer_balances').select('id, name, balance').eq('tenant_id', tenant.id).gt('balance', 0),
+        supabase
+          .from('credit_ledger')
+          .select('entry_type, amount, payment_method')
+          .eq('tenant_id', tenant.id)
+          .gte('created_at', from)
+          .lte('created_at', to),
+        supabase
+          .from('orders')
+          .select('subtotal, discount_total, discount_pct')
+          .eq('tenant_id', tenant.id)
+          .eq('status', 'paid')
+          .gte('created_at', from)
+          .lte('created_at', to),
       ])
       if (cancelled) return
-      const failed = [ing, rec, uni, items, sales, waste, closings, cash].find((r) => r.error)
+      const failed = [ing, rec, uni, items, sales, waste, closings, cash, udOpen, udLedger, disc].find((r) => r.error)
       if (failed) return setError(failed.error.message)
       setData({
         ingredients: ing.data,
@@ -81,6 +104,9 @@ export default function Reports({ tenant, me }) {
         wastage: waste.data,
         closings: closings.data,
         cashToday: cash.data.reduce((sum, o) => sum + Number(o.grand_total), 0),
+        udhaarOpen: udOpen.data,
+        udhaarLedger: udLedger.data,
+        discountOrders: disc.data,
       })
     }
     load().finally(() => {
@@ -90,6 +116,29 @@ export default function Reports({ tenant, me }) {
       cancelled = true
     }
   }, [tenant.id, range, refresh])
+
+  // Discounts given in the selected period. Stored subtotal is after discount, so sales before discount add it back.
+  const discount = useMemo(() => {
+    if (!data) return null
+    const bills = data.discountOrders
+    const given = bills.reduce((sum, o) => sum + Number(o.discount_total), 0)
+    const gross = bills.reduce((sum, o) => sum + Number(o.subtotal) + Number(o.discount_total), 0)
+    const count = bills.filter((o) => Number(o.discount_total) > 0).length
+    return { given, gross, count, total: bills.length, pct: gross > 0 ? (given / gross) * 100 : null }
+  }, [data])
+
+  // Udhaar: given and collected in the selected period, and what customers still owe now
+  const udhaar = useMemo(() => {
+    if (!data) return null
+    const given = data.udhaarLedger.filter((e) => e.entry_type === 'credit').reduce((sum, e) => sum + Number(e.amount), 0)
+    const byMethod = { cash: 0, upi: 0, card: 0 }
+    for (const e of data.udhaarLedger) {
+      if (e.entry_type === 'payment' && e.payment_method in byMethod) byMethod[e.payment_method] += Number(e.amount)
+    }
+    const collected = byMethod.cash + byMethod.upi + byMethod.card
+    const outstanding = data.udhaarOpen.reduce((sum, c) => sum + Number(c.balance), 0)
+    return { given, collected, byMethod, outstanding, customers: data.udhaarOpen.length }
+  }, [data])
 
   const calc = useMemo(() => {
     if (!data) return null
@@ -149,6 +198,23 @@ export default function Reports({ tenant, me }) {
 
     return { dishRows, totalCost, foodCostPct, wasteRows, wasteTotal }
   }, [data])
+
+  // Overall tentative profit: sales minus food cost and wastage (rent, salaries and other costs are not tracked)
+  const overall = useMemo(() => {
+    if (!calc) return null
+    const sales = calc.dishRows.reduce((sum, r) => sum + r.sales, 0)
+    const uncostedSales = calc.dishRows.filter((r) => r.cost === null).reduce((sum, r) => sum + r.sales, 0)
+    const profit = sales - calc.totalCost - calc.wasteTotal
+    return {
+      sales,
+      cost: calc.totalCost,
+      waste: calc.wasteTotal,
+      profit,
+      pct: sales > 0 ? (profit / sales) * 100 : null,
+      hasUncosted: uncostedSales > 0,
+    }
+  }, [calc])
+
 
   async function closeCash(e) {
     e.preventDefault()
@@ -232,7 +298,23 @@ export default function Reports({ tenant, me }) {
           </form>
         )}
         {data.closings.length > 0 && (
-          <div className="overflow-x-auto">
+          <>
+          <ul className="sm:hidden flex flex-col gap-2">
+            {data.closings.map((c) => (
+              <li key={c.id} className="bg-surface-container-low rounded-lg p-space-md flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-label-lg text-label-lg text-on-surface">{c.closing_date}</span>
+                  {c.note && <span className="font-body-sm text-body-sm text-on-surface-variant truncate">{c.note}</span>}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <MobileStat label={t('Expected')} value={rupees(c.expected_cash)} />
+                  <MobileStat label={t('Counted')} value={rupees(c.counted_cash)} />
+                  <MobileStat className="col-span-2" label={t('Difference')} value={rupees(c.difference)} tone={Number(c.difference) < 0 ? 'text-error' : ''} />
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-left font-body-sm text-body-sm">
               <thead className="text-on-surface-variant">
                 <tr><th className="py-2">{t('Date')}</th><th>{t('Expected')}</th><th>{t('Counted')}</th><th>{t('Difference')}</th><th>{t('Note')}</th></tr>
@@ -250,8 +332,120 @@ export default function Reports({ tenant, me }) {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </section>
+
+      {/* Overall tentative profit, with amounts hidden or shown */}
+      {overall && (
+        <section className="flex flex-col gap-space-md rounded-xl bg-gradient-to-br from-primary to-primary-container p-space-lg text-on-primary shadow-md">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-col">
+              <span className="font-label-sm text-label-sm uppercase tracking-wider opacity-80">{t('Estimated profit')}</span>
+              <span className="font-body-sm text-body-sm opacity-80">{t('Tentative, for this period')}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowAmounts((v) => !v)}
+              aria-pressed={showAmounts}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1.5 font-label-md text-label-md hover:bg-white/25"
+            >
+              <Icon name={showAmounts ? 'visibility_off' : 'visibility'} className="text-[18px]" />
+              {showAmounts ? t('Hide amounts') : t('Show amounts')}
+            </button>
+          </div>
+
+          <div className="flex flex-col">
+            <span className="font-numeric-pos-lg text-numeric-pos-lg leading-tight">
+              {showAmounts ? rupees(overall.profit) : '₹ ••••••'}
+            </span>
+            {overall.pct !== null && (
+              <span className="font-body-sm text-body-sm opacity-80">
+                {showAmounts ? t('{pct}% of sales', { pct: overall.pct.toFixed(1) }) : t('Hidden')}
+              </span>
+            )}
+          </div>
+
+          <div className="grid grid-cols-3 gap-space-sm">
+            {[
+              [t('Sales'), overall.sales],
+              [t('Food cost'), overall.cost],
+              [t('Wastage'), overall.waste],
+            ].map(([label, value]) => (
+              <div key={label} className="rounded-lg bg-white/15 p-space-sm min-w-0">
+                <div className="font-label-sm text-label-sm opacity-80">{label}</div>
+                <div className="font-label-lg text-label-lg break-words">{showAmounts ? rupees(value) : '••••'}</div>
+              </div>
+            ))}
+          </div>
+
+          <p className="font-body-sm text-body-sm opacity-80">
+            {t('Rent, salaries, gas and other expenses are not included.')}
+            {overall.hasUncosted && ` ${t('Dishes without a recipe have no food cost, so profit may look higher.')}`}
+          </p>
+        </section>
+      )}
+
+      {/* Discounts given on bills in this period */}
+      {discount && (
+        <section className="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col gap-space-md">
+          <div className="flex items-center gap-2">
+            <Icon name="sell" className="text-primary" />
+            <h2 className="font-headline-md text-headline-md text-on-surface">{t('Discounts given')}</h2>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-space-md">
+            <div className="bg-surface-container-low rounded-lg p-space-md">
+              <div className="font-label-sm text-label-sm text-on-surface-variant uppercase">{t('Discount given')}</div>
+              <div className="font-numeric-pos-md text-numeric-pos-md text-on-surface">{showAmounts ? rupees(discount.given) : '••••'}</div>
+              <div className="font-body-sm text-body-sm text-on-surface-variant">{t('In this period')}</div>
+            </div>
+            <div className="bg-surface-container-low rounded-lg p-space-md">
+              <div className="font-label-sm text-label-sm text-on-surface-variant uppercase">{t('Bills with discount')}</div>
+              <div className="font-numeric-pos-md text-numeric-pos-md text-on-surface">{t('{n} of {total} bills', { n: discount.count, total: discount.total })}</div>
+            </div>
+            <div className="bg-surface-container-low rounded-lg p-space-md">
+              <div className="font-label-sm text-label-sm text-on-surface-variant uppercase">{t('Average discount')}</div>
+              <div className="font-numeric-pos-md text-numeric-pos-md text-on-surface">{discount.pct === null ? '—' : `${discount.pct.toFixed(1)}%`}</div>
+              <div className="font-body-sm text-body-sm text-on-surface-variant">{t('Of sales before discount')}</div>
+            </div>
+          </div>
+          <p className="font-body-sm text-body-sm text-on-surface-variant">{t('Sales and profit above already count these discounts.')}</p>
+        </section>
+      )}
+
+      {/* Udhaar: credit given and collected in this period, and what is still owed */}
+      {udhaar && (
+        <section className="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col gap-space-md">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Icon name="account_balance_wallet" className="text-primary" />
+              <h2 className="font-headline-md text-headline-md text-on-surface">{t('Udhaar')}</h2>
+            </div>
+            <span className="font-label-lg text-label-lg text-on-surface-variant">
+              {t('{n} customers owe money', { n: udhaar.customers })}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-space-md">
+            <div className="bg-surface-container-low rounded-lg p-space-md">
+              <div className="font-label-sm text-label-sm text-on-surface-variant uppercase">{t('Given on udhaar')}</div>
+              <div className="font-numeric-pos-md text-numeric-pos-md text-on-surface">{rupees(udhaar.given)}</div>
+              <div className="font-body-sm text-body-sm text-on-surface-variant">{t('In this period')}</div>
+            </div>
+            <div className="bg-surface-container-low rounded-lg p-space-md">
+              <div className="font-label-sm text-label-sm text-on-surface-variant uppercase">{t('Collected')}</div>
+              <div className="font-numeric-pos-md text-numeric-pos-md text-on-surface">{rupees(udhaar.collected)}</div>
+              <div className="font-body-sm text-body-sm text-on-surface-variant">
+                {t('Cash')} {rupees(udhaar.byMethod.cash)} · UPI {rupees(udhaar.byMethod.upi)} · {t('Card')} {rupees(udhaar.byMethod.card)}
+              </div>
+            </div>
+            <div className="bg-surface-container-low rounded-lg p-space-md">
+              <div className="font-label-sm text-label-sm text-on-surface-variant uppercase">{t('Still to collect')}</div>
+              <div className={`font-numeric-pos-md text-numeric-pos-md ${udhaar.outstanding > 0 ? 'text-error' : 'text-on-surface'}`}>{rupees(udhaar.outstanding)}</div>
+              <div className="font-body-sm text-body-sm text-on-surface-variant">{t('As of now')}</div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Food cost and profit per dish */}
       <section className="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col gap-space-md">
@@ -269,7 +463,24 @@ export default function Reports({ tenant, me }) {
         {calc.dishRows.length === 0 ? (
           <p className="font-body-md text-body-md text-on-surface-variant">{t('No sales in this period.')}</p>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <ul className="sm:hidden flex flex-col gap-2">
+            {calc.dishRows.map((r) => (
+              <li key={r.key} className="bg-surface-container-low rounded-lg p-space-md flex flex-col gap-2">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="font-label-lg text-label-lg text-on-surface break-words min-w-0">{r.name}</span>
+                  <span className="font-label-sm text-label-sm text-on-surface-variant whitespace-nowrap">{t('Sold')}: {fmtQty(r.qty)}</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <MobileStat label={t('Price (ex tax)')} value={rupees(r.unitPrice)} />
+                  <MobileStat label={t('Food cost per plate')} value={r.unitCost === null ? t('No recipe') : rupees(r.unitCost)} tone={r.unitCost === null ? 'text-on-surface-variant' : ''} />
+                  <MobileStat label={t('Profit per plate')} value={r.profit === null ? '—' : rupees(r.profit)} tone={r.profit !== null && r.profit < 0 ? 'text-error' : ''} />
+                  <MobileStat label={t('Margin')} value={r.margin === null ? '—' : `${r.margin.toFixed(0)}%`} />
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-left font-body-sm text-body-sm">
               <thead className="text-on-surface-variant">
                 <tr><th className="py-2">{t('Dish')}</th><th>{t('Sold')}</th><th>{t('Price (ex tax)')}</th><th>{t('Food cost per plate')}</th><th>{t('Profit per plate')}</th><th>{t('Margin')}</th></tr>
@@ -288,6 +499,7 @@ export default function Reports({ tenant, me }) {
               </tbody>
             </table>
           </div>
+          </>
         )}
         <p className="font-body-sm text-body-sm text-on-surface-variant">{t('Food cost uses each ingredient’s cost per unit (set in Inventory). Dishes without a recipe cannot be costed.')}</p>
       </section>
@@ -304,7 +516,23 @@ export default function Reports({ tenant, me }) {
         {calc.wasteRows.length === 0 ? (
           <p className="font-body-md text-body-md text-on-surface-variant">{t('No wastage recorded in this period.')}</p>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <ul className="sm:hidden flex flex-col gap-2">
+            {calc.wasteRows.map((w, i) => (
+              <li key={i} className="bg-surface-container-low rounded-lg p-space-md flex flex-col gap-2">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="font-label-lg text-label-lg text-on-surface break-words min-w-0">{w.name}</span>
+                  <span className="font-body-md text-body-md text-error whitespace-nowrap">{rupees(Math.abs(w.value))}</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <MobileStat label={t('Qty')} value={`${fmtQty(Math.abs(w.qty))} ${w.unit}`} />
+                  <MobileStat label={t('When')} value={dateTime(w.created_at)} />
+                  <MobileStat className="col-span-2" label={t('Reason')} value={w.reason} />
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-left font-body-sm text-body-sm">
               <thead className="text-on-surface-variant">
                 <tr><th className="py-2">{t('When')}</th><th>{t('Item')}</th><th>{t('Qty')}</th><th>{t('Value')}</th><th>{t('Reason')}</th></tr>
@@ -322,10 +550,10 @@ export default function Reports({ tenant, me }) {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </section>
 
-      <MyTelegramAlerts tenant={tenant} isAdmin={me.role === 'admin'} />
     </div>
   )
 }
