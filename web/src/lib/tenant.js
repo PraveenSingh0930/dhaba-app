@@ -62,3 +62,16 @@ export function resetTheme() {
   const style = document.documentElement.style
   THEME_VARS.forEach((name) => style.removeProperty(name))
 }
+
+// Browser tab icon: the shop's logo, or the DhabaPOS icon when the shop has none
+export function setTabIcon(href = '/favicon.svg') {
+  let link = document.querySelector("link[rel~='icon']")
+  if (!link) {
+    link = document.createElement('link')
+    link.rel = 'icon'
+    document.head.appendChild(link)
+  }
+  if (href.endsWith('.svg')) link.type = 'image/svg+xml'
+  else link.removeAttribute('type') // png, jpg or webp: let the browser detect it
+  link.href = href
+}

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 240" width="760" height="240">
+  <g transform="translate(20,20) scale(0.4375)">
+    <rect x="0" y="0" width="512" height="512" rx="112" fill="#8d4b00"/>
+    <g fill="none" stroke="#fff4e8" stroke-width="16" stroke-linecap="round" opacity="0.9">
+      <path d="M190 176 q-22 -26 0 -52 q22 -26 0 -52"/>
+      <path d="M256 166 q-22 -26 0 -52 q22 -26 0 -52"/>
+      <path d="M322 176 q-22 -26 0 -52 q22 -26 0 -52"/>
+    </g>
+    <path d="M120 262 H392 A136 136 0 0 1 120 262 Z" fill="#fffbff"/>
+    <rect x="104" y="248" width="304" height="30" rx="15" fill="#ffdcc3"/>
+    <circle cx="384" cy="150" r="44" fill="#006948" stroke="#8d4b00" stroke-width="10"/>
+    <path d="M362 150 l16 16 l30 -34" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="200" y="128" font-family="Plus Jakarta Sans, Inter, sans-serif" font-size="88" font-weight="800" fill="#131b2e">Dhaba<tspan fill="#8d4b00">POS</tspan></text>
+  <text x="204" y="178" font-family="Inter, sans-serif" font-size="26" font-weight="600" letter-spacing="4" fill="#554336">FOR EVERY DHABA</text>
+</svg>

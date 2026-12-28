@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { supabase } from './lib/supabase'
+import { setTabIcon } from './lib/tenant'
 import { usePath, splitPath } from './lib/router'
 import Entry from './pages/Entry'
 import SuperAdmin from './pages/SuperAdmin'
@@ -19,6 +20,14 @@ function App() {
   const path = usePath()
   const { first, second } = splitPath(path)
   const hostShop = SHOP_BY_HOST[window.location.hostname.split('.')[0]]
+
+  // Browser tab title: the console and the entry page say Super Dhaba App (shops set their own name in ShopApp)
+  useEffect(() => {
+    if (!first || first === 'super') {
+      document.title = 'Super Dhaba App'
+      setTabIcon('/favicon.svg')
+    }
+  }, [first])
 
   // On a shop's own address, the bare root goes straight to that shop
   useEffect(() => {

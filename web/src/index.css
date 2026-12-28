@@ -212,3 +212,88 @@ span[class*="rounded-full"] {
     cursor: not-allowed;
   }
 }
+
+/* ---------- Loading, shimmer and transitions ---------- */
+/* Moving highlight used by every skeleton placeholder */
+@keyframes shimmer {
+  0% { background-position: -400px 0; }
+  100% { background-position: 400px 0; }
+}
+.shimmer {
+  background-color: var(--color-surface-container);
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in oklab, #ffffff 65%, transparent) 50%,
+    transparent 100%
+  );
+  background-size: 800px 100%;
+  background-repeat: no-repeat;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+/* Each screen fades and slides in when it is shown */
+@keyframes page-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.page-enter {
+  animation: page-enter 0.32s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+/* Small rise-in for cards and rows appearing after loading */
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+.rise-in {
+  animation: rise-in 0.28s ease-out both;
+}
+
+/* Smooth colour and size changes on interactive elements.
+   In the base layer so Tailwind utilities (transition-colors, etc.) still win. */
+@layer base {
+  button, a, input, select, textarea {
+    transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+    transition-duration: 0.15s;
+    transition-timing-function: ease-out;
+  }
+  button:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+}
+
+/* Respect users who turn off motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Toast: slides up, then fades and drops away */
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(16px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes toast-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(8px) scale(0.98); }
+}
+/* Countdown bar that empties over the toast's lifetime */
+@keyframes toast-countdown {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+/* Hindi: Devanagari font everywhere except the icon font */
+html[lang="hi"] body *:not(.material-symbols-outlined) {
+  font-family: "Noto Sans Devanagari", "Inter", ui-sans-serif, system-ui, sans-serif !important;
+}
+
+/* Bill printing: 80 mm roll, plain paper */
+@media print {
+  @page { size: 80mm auto; margin: 2mm; }
+  #receipt { box-shadow: none !important; border-radius: 0 !important; max-width: none !important; width: 76mm !important; padding: 2mm !important; }
+}

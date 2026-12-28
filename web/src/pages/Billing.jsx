@@ -5,6 +5,9 @@ import Spinner from '../components/Spinner'
 import Receipt from '../components/Receipt'
 import { rupees, rupeesShort } from '../lib/format'
 import { buildItemStock } from '../lib/stock'
+import { PageSkeleton } from '../components/Skeleton'
+import { useToastError } from '../lib/toast'
+import { t } from '../lib/i18n'
 
 // One dish tile. Memoised so tapping Add on one dish doesn't re-render every other tile.
 const ProductCard = memo(function ProductCard({ item, out, stock, category, onAdd }) {
@@ -52,10 +55,12 @@ export default function Billing({ me, tenant }) {
   const [deduct, setDeduct] = useState(true)
   const [payment, setPayment] = useState('upi')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [, setError] = useToastError()
   const [tableError, setTableError] = useState('')
   const [message, setMessage] = useState('')
   const [bill, setBill] = useState(null) // last saved bill, shown on the receipt
+
+  const [ready, setReady] = useState(false)
 
   async function load() {
     const [c, m, r, i, u] = await Promise.all([
@@ -75,7 +80,7 @@ export default function Billing({ me, tenant }) {
   }
 
   useEffect(() => {
-    load()
+    load().finally(() => setReady(true))
   }, [])
 
   const itemStock = useMemo(() => buildItemStock(recipes, ingredients, units), [recipes, ingredients, units])
@@ -123,7 +128,7 @@ export default function Billing({ me, tenant }) {
 
   function stockLabel(item) {
     const s = itemStock[item.id]
-    return s === undefined ? 'Always ready' : `Stock: ${s}`
+    return s === undefined ? t("Always ready") : t("Stock: {s}", { s })
   }
 
   function outOfStock(item) {
@@ -134,7 +139,7 @@ export default function Billing({ me, tenant }) {
   async function generateBill() {
     setError('')
     setMessage('')
-    if (!draft) return setError('Add at least one item.')
+    if (!draft) return setError(t("Add at least one item."))
     if (orderType === 'dine_in' && !table.trim()) return setTableError('Enter the table number for dine-in.')
     setBusy(true)
     const { data, error } = await supabase.rpc('create_bill', {
@@ -151,7 +156,7 @@ export default function Billing({ me, tenant }) {
     setBill({ ...draft, billNo: row.out_bill_no, total: Number(row.out_grand_total), when: new Date() })
     setCart({})
     setTable('')
-    setMessage(`Bill #${row.out_bill_no} saved`)
+    setMessage(t("Bill #{no} saved", { no: row.out_bill_no }))
     load()
     setTimeout(() => window.print(), 300)
   }
@@ -160,12 +165,14 @@ export default function Billing({ me, tenant }) {
     if (!shown) return
     const text = [
       tenant.name,
-      shown.billNo ? `Bill #${shown.billNo}` : 'Draft bill',
+      shown.billNo ? t("Bill #{no}", { no: shown.billNo }) : t("Draft bill"),
       ...shown.lines.map((l) => `${l.name} x${l.qty} = ${rupees(l.amount)}`),
-      `Total: ${rupees(shown.total)}`,
+      t("Total: {amt}", { amt: rupees(shown.total) }),
     ].join('\n')
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank')
   }
+
+  if (!ready) return <PageSkeleton variant="billing" />
 
   return (
     <section className="flex flex-col gap-space-lg">
@@ -177,21 +184,21 @@ export default function Billing({ me, tenant }) {
           </div>
           <div>
             <div className="flex items-center gap-space-xs">
-              <h1 className="font-headline-lg text-headline-lg text-on-surface tracking-tight">Express Counter POS</h1>
-              <span className="bg-tertiary-fixed text-on-tertiary-fixed font-label-sm text-label-sm px-space-xs py-0.5 rounded-full uppercase tracking-wider">Fast Lane</span>
+              <h1 className="font-headline-lg text-headline-lg text-on-surface tracking-tight">{t("Express Counter POS")}</h1>
+              <span className="bg-tertiary-fixed text-on-tertiary-fixed font-label-sm text-label-sm px-space-xs py-0.5 rounded-full uppercase tracking-wider">{t("Fast Lane")}</span>
             </div>
-            <p className="font-body-sm text-body-sm text-on-surface-variant">Live stock • 80mm thermal receipts</p>
+            <p className="font-body-sm text-body-sm text-on-surface-variant">{t("Live stock • 80mm thermal receipts")}</p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-space-sm bg-surface-container-lowest p-space-xs rounded-xl shadow-sm">
           <div className="flex items-center gap-space-xs px-space-sm py-1 bg-surface-container-low rounded-lg">
             <Icon name="table_restaurant" className="text-primary text-[18px]" />
-            <span className="font-label-md text-label-md text-on-surface">{orderType === 'dine_in' && table.trim() ? `Table ${table.trim()}` : 'Takeaway'}</span>
+            <span className="font-label-md text-label-md text-on-surface">{orderType === 'dine_in' && table.trim() ? `Table ${table.trim()}` : t("Takeaway")}</span>
           </div>
           <div className="h-4 w-px bg-surface-variant" />
           <div className="flex items-center gap-space-xs px-space-sm py-1">
             <Icon name="inventory_2" className={`text-[18px] ${deduct ? 'text-tertiary-container' : 'text-secondary'}`} />
-            <span className={`font-label-md text-label-md ${deduct ? 'text-tertiary-container' : 'text-secondary'}`}>{deduct ? 'Live Stock Active' : 'Stock Untracked'}</span>
+            <span className={`font-label-md text-label-md ${deduct ? 'text-tertiary-container' : 'text-secondary'}`}>{deduct ? t("Live Stock Active") : t("Stock Untracked")}</span>
           </div>
           <div className="h-4 w-px bg-surface-variant" />
           <button
@@ -203,9 +210,7 @@ export default function Billing({ me, tenant }) {
         </div>
       </div>
 
-      {(error || message) && (
-        <p className={`text-sm ${error ? 'text-error' : 'text-success'}`}>{error || message}</p>
-      )}
+      {message && <p className="text-sm text-success">{message}</p>}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
         {/* Menu */}
@@ -216,7 +221,7 @@ export default function Billing({ me, tenant }) {
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search dishes (e.g. Roti, Paneer, Chicken)..."
+                placeholder={t("Search dishes (e.g. Roti, Paneer, Chicken)...")}
                 className="w-full bg-surface-container-low text-on-surface placeholder:text-on-surface-variant pl-10 pr-space-md py-space-sm rounded-lg font-body-md text-body-md focus:outline-none focus:bg-surface-container-high transition-colors"
               />
             </div>
@@ -250,7 +255,7 @@ export default function Billing({ me, tenant }) {
                 onAdd={addOne}
               />
             ))}
-            {visible.length === 0 && <p className="col-span-2 text-sm text-on-surface-variant">No items. Add them in the Menu tab.</p>}
+            {visible.length === 0 && <p className="col-span-2 text-sm text-on-surface-variant">{t("No items. Add them in the Menu tab.")}</p>}
           </div>
         </section>
 
@@ -262,16 +267,16 @@ export default function Billing({ me, tenant }) {
                 onClick={() => setOrderType('dine_in')}
                 className={`px-space-md py-1 rounded-md font-label-md text-label-md transition-all ${orderType === 'dine_in' ? 'bg-surface-container-lowest text-on-surface shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}`}
               >
-                Dine-In
+                {t("Dine-In")}
               </button>
               <button
                 onClick={() => setOrderType('takeaway')}
                 className={`px-space-md py-1 rounded-md font-label-md text-label-md transition-all ${orderType === 'takeaway' ? 'bg-surface-container-lowest text-on-surface shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}`}
               >
-                Takeaway
+                {t("Takeaway")}
               </button>
             </div>
-            <span className="font-label-sm text-label-sm text-primary uppercase font-bold tracking-wider">Active Cart</span>
+            <span className="font-label-sm text-label-sm text-primary uppercase font-bold tracking-wider">{t("Active Cart")}</span>
           </div>
 
           {orderType === 'dine_in' && (
@@ -282,7 +287,7 @@ export default function Billing({ me, tenant }) {
                   setTable(e.target.value)
                   setTableError('')
                 }}
-                placeholder="Table number (e.g. T-04 or 4)"
+                placeholder={t("Table number (e.g. T-04 or 4)")}
                 className={`w-full bg-surface-container-low rounded-lg px-space-md py-space-xs font-body-md text-body-md focus:outline-none focus:bg-surface-container ${tableError ? 'ring-2 ring-error' : ''}`}
               />
               {tableError && <p className="text-sm text-error mt-1">{tableError}</p>}
@@ -292,7 +297,7 @@ export default function Billing({ me, tenant }) {
           <div className="px-space-md py-space-xs bg-tertiary-fixed/30 flex items-center justify-between mt-space-sm">
             <label className="flex items-center gap-space-xs cursor-pointer select-none">
               <input type="checkbox" checked={deduct} onChange={(e) => setDeduct(e.target.checked)} className="w-4 h-4 rounded accent-primary" />
-              <span className="font-label-md text-label-md text-on-surface">Deduct kitchen stock</span>
+              <span className="font-label-md text-label-md text-on-surface">{t("Deduct kitchen stock")}</span>
             </label>
             <span className={`font-label-sm text-label-sm px-2 py-0.5 rounded-full font-medium ${deduct ? 'bg-tertiary-container text-on-tertiary' : 'bg-surface-container-high text-secondary'}`}>
               {deduct ? 'Auto-Sync On' : 'Auto-Sync Off'}
@@ -300,7 +305,7 @@ export default function Billing({ me, tenant }) {
           </div>
 
           <div className="p-space-md flex flex-col gap-space-sm max-h-[340px] overflow-y-auto">
-            {lines.length === 0 && <p className="text-sm text-on-surface-variant">Tap a dish to add it to the cart.</p>}
+            {lines.length === 0 && <p className="text-sm text-on-surface-variant">{t("Tap a dish to add it to the cart.")}</p>}
             {lines.map((l) => (
               <div key={l.item.id} className="flex items-center justify-between gap-space-xs p-space-xs bg-surface-container-low rounded-lg">
                 <div className="flex items-center gap-space-xs min-w-0 flex-1">
@@ -328,26 +333,26 @@ export default function Billing({ me, tenant }) {
 
           <div className="mt-auto p-space-md bg-surface-container-low/40 flex flex-col gap-space-xs">
             <div className="flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
-              <span>Subtotal</span>
+              <span>{t("Subtotal")}</span>
               <span className="font-numeric-pos-md text-on-surface">{rupees(subtotal)}</span>
             </div>
             {tax > 0 && (
               <div className="flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
-                <span>Tax</span>
+                <span>{t("Tax")}</span>
                 <span className="font-body-md text-body-md text-on-surface">{rupees(tax)}</span>
               </div>
             )}
             <div className="flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
-              <span>Round-off</span>
+              <span>{t("Round-off")}</span>
               <span className="font-body-md text-body-md text-on-surface">{rupees(roundOff)}</span>
             </div>
             <div className="pt-space-xs mt-space-xs flex items-center justify-between">
-              <span className="font-headline-md text-headline-md text-on-surface">Grand Total</span>
+              <span className="font-headline-md text-headline-md text-on-surface">{t("Grand Total")}</span>
               <span className="font-numeric-pos-lg text-numeric-pos-lg text-primary">{rupeesShort(grand)}</span>
             </div>
 
             <div className="pt-space-sm flex flex-col gap-1.5">
-              <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Payment Method</span>
+              <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">{t("Payment Method")}</span>
               <div className="grid grid-cols-3 gap-space-xs">
                 {PAYMENTS.map((p) => (
                   <button
@@ -356,7 +361,7 @@ export default function Billing({ me, tenant }) {
                     className={`flex items-center justify-center gap-1 py-2 px-space-xs rounded-lg font-label-md text-label-md transition-all ${payment === p.value ? 'bg-primary-container text-on-primary-container' : 'bg-surface-container-high text-on-surface hover:bg-surface-variant'}`}
                   >
                     <Icon name={p.icon} className="text-[16px]" />
-                    {p.label}
+                    {t(p.label)}
                   </button>
                 ))}
               </div>
@@ -368,7 +373,7 @@ export default function Billing({ me, tenant }) {
               className="mt-space-sm w-full py-3.5 px-space-md rounded-xl bg-primary hover:bg-primary-container text-on-primary font-headline-sm text-headline-sm flex items-center justify-center gap-space-sm shadow-md hover:shadow-lg active:scale-[0.99] transition-all disabled:opacity-50"
             >
               {busy ? <Spinner className="text-[24px]" /> : <Icon name="print" className="text-[24px]" />}
-              <span>{busy ? 'Saving...' : `Generate & Print Bill (${rupeesShort(grand)})`}</span>
+              <span>{busy ? t("Saving...") : t("Generate & Print Bill ({amt})", { amt: rupeesShort(grand) })}</span>
             </button>
           </div>
         </section>
@@ -395,7 +400,7 @@ export default function Billing({ me, tenant }) {
             <Receipt {...shown} shop={tenant} />
           ) : (
             <div className="bg-surface-container-lowest p-space-md rounded-xl text-sm text-on-surface-variant text-center">
-              Add items to see the receipt preview.
+              {t("Add items to see the receipt preview.")}
             </div>
           )}
         </section>

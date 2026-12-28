@@ -2,6 +2,9 @@ import { useState } from 'react'
 import { supabase } from '../lib/supabase'
 import Icon from '../components/Icon'
 import Spinner from '../components/Spinner'
+import SmartImage from '../components/SmartImage'
+import { useToastError } from '../lib/toast'
+import { t } from '../lib/i18n'
 
 const field = 'bg-surface-container-low rounded-lg px-space-md py-space-sm font-body-md text-body-md text-on-surface focus:outline-none w-full'
 const label = 'flex flex-col gap-1 font-label-md text-label-md text-on-surface-variant'
@@ -19,14 +22,14 @@ export default function Settings({ tenant, onSaved }) {
   const [busy, setBusy] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [message, setMessage] = useState('')
-  const [error, setError] = useState('')
+  const [, setError] = useToastError()
 
   async function uploadLogo(e) {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) return setError('Use a PNG, JPG or WebP image.')
-    if (file.size > 300 * 1024) return setError('The logo must be under 300 KB.')
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) return setError(t("Use a PNG, JPG or WebP image."))
+    if (file.size > 300 * 1024) return setError(t("The logo must be under 300 KB."))
     setBusy(true)
     setError('')
     const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg'
@@ -38,7 +41,7 @@ export default function Settings({ tenant, onSaved }) {
     if (upError) return setError(upError.message)
     const { data } = supabase.storage.from('logos').getPublicUrl(path)
     setForm((f) => ({ ...f, logo_url: data.publicUrl }))
-    setMessage('Logo uploaded. Click Save to apply it.')
+    setMessage(t("Logo uploaded. Click Save to apply it."))
   }
 
   async function save(e) {
@@ -66,25 +69,24 @@ export default function Settings({ tenant, onSaved }) {
       address: form.address.trim(),
       gstin: form.gstin.trim(),
     })
-    setMessage('Saved. The new details now show across the app.')
+    setMessage(t("Saved. The new details now show across the app."))
   }
 
   return (
     <section className="flex flex-col gap-space-lg max-w-3xl">
       <div>
-        <h2 className="font-headline-lg text-headline-lg text-on-surface">Shop settings</h2>
+        <h2 className="font-headline-lg text-headline-lg text-on-surface">{t("Shop settings")}</h2>
         <p className="font-body-md text-body-md text-on-surface-variant">Name, logo, colours and receipt details for /{tenant.slug}.</p>
       </div>
       {message && <p className="text-sm text-success">{message}</p>}
-      {error && <p className="text-sm text-error">{error}</p>}
 
       <form onSubmit={save} className="bg-surface-container-lowest rounded-xl shadow-sm p-space-lg grid gap-space-md sm:grid-cols-2">
         <label className={`${label} sm:col-span-2`}>
-          Shop name
+          {t("Shop name")}
           <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={field} />
         </label>
         <label className={`${label} sm:col-span-2`}>
-          Tagline
+          {t("Tagline")}
           <input value={form.tagline} onChange={(e) => setForm({ ...form, tagline: e.target.value })} className={field} />
         </label>
         <label className={`${label} sm:col-span-2`}>
@@ -96,14 +98,14 @@ export default function Settings({ tenant, onSaved }) {
           <input value={form.gstin} onChange={(e) => setForm({ ...form, gstin: e.target.value })} className={field} />
         </label>
         <label className={label}>
-          Brand colour
+          {t("Brand colour")}
           <input type="color" value={form.primary_color} onChange={(e) => setForm({ ...form, primary_color: e.target.value })}
             className="h-11 w-full rounded-lg bg-surface-container-low p-1" />
         </label>
 
         <div className="sm:col-span-2 flex items-center gap-space-md">
           {form.logo_url ? (
-            <img src={form.logo_url} alt="Shop logo" className="h-16 w-16 rounded-xl object-cover bg-surface-container" />
+            <SmartImage src={form.logo_url} alt={t("Shop logo")} className="h-16 w-16 bg-surface-container" />
           ) : (
             <div className="h-16 w-16 rounded-xl bg-surface-container flex items-center justify-center text-on-surface-variant">
               <Icon name="image" />
@@ -115,14 +117,14 @@ export default function Settings({ tenant, onSaved }) {
               Upload logo
               <input type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadLogo} className="hidden" />
             </label>
-            <span className="font-body-sm text-body-sm text-on-surface-variant">PNG, JPG or WebP, under 300 KB</span>
+            <span className="font-body-sm text-body-sm text-on-surface-variant">{t("PNG, JPG or WebP, under 300 KB")}</span>
           </div>
         </div>
 
         <div className="sm:col-span-2 flex justify-end">
           <button disabled={busy || uploading} className="inline-flex items-center gap-2 px-space-lg py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg hover:bg-primary-container disabled:opacity-50">
             {busy && <Spinner />}
-            {busy ? 'Saving...' : 'Save settings'}
+            {busy ? t("Saving...") : t("Save settings")}
           </button>
         </div>
       </form>

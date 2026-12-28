@@ -5,6 +5,9 @@ import Spinner from '../components/Spinner'
 import { canManageMenu } from '../lib/permissions'
 import { rupees } from '../lib/format'
 import Icon from '../components/Icon'
+import { PageSkeleton } from '../components/Skeleton'
+import { useToastError } from '../lib/toast'
+import { t } from '../lib/i18n'
 
 const emptyItem = { id: null, category_id: '', name: '', price: '', tax_percent: '0', unit: 'plate', is_active: true }
 
@@ -26,8 +29,10 @@ export default function Menu({ me, tenant }) {
   const [newCategory, setNewCategory] = useState('')
   const [csv, setCsv] = useState('')
   const [message, setMessage] = useState('')
-  const [error, setError] = useState('')
+  const [, setError] = useToastError()
   const [pending, run] = usePending()
+
+  const [ready, setReady] = useState(false)
 
   async function load() {
     const [cats, its] = await Promise.all([
@@ -40,7 +45,7 @@ export default function Menu({ me, tenant }) {
   }
 
   useEffect(() => {
-    load()
+    load().finally(() => setReady(true))
   }, [])
 
   const categoryName = useMemo(() => Object.fromEntries(categories.map((c) => [c.id, c.name])), [categories])
@@ -70,7 +75,7 @@ export default function Menu({ me, tenant }) {
     const { error } = await supabase.from('categories').insert({ tenant_id: tenant.id, name, sort_order: categories.length + 1 })
     if (error) return fail(error)
     setNewCategory('')
-    flash('Category added')
+    flash(t("Category added"))
     load()
   }
 
@@ -97,7 +102,7 @@ export default function Menu({ me, tenant }) {
     const { error } = await request
     if (error) return fail(error)
     setForm(null)
-    flash(form.id ? 'Item updated' : 'Item added')
+    flash(form.id ? t("Item updated") : t("Item added"))
     load()
   }
 
@@ -132,9 +137,9 @@ export default function Menu({ me, tenant }) {
       .filter((l, idx) => !(idx === 0 && l.toLowerCase().startsWith('category')))
       .map((l) => l.split(',').map((p) => p.trim()))
 
-    if (rows.length === 0) return fail(new Error('Paste at least one line.'))
+    if (rows.length === 0) return fail(new Error(t("Paste at least one line.")))
     const bad = rows.find((r) => r.length < 3 || !r[0] || !r[1] || Number.isNaN(Number(r[2])))
-    if (bad) return fail(new Error(`Check this line: ${bad.join(', ')}`))
+    if (bad) return fail(new Error(t("Check this line: {lines}", { lines: bad.join(', ') })))
 
     const idByName = Object.fromEntries(categories.map((c) => [c.name.toLowerCase(), c.id]))
     const newNames = [...new Set(rows.map((r) => r[0]).filter((n) => !idByName[n.toLowerCase()]))]
@@ -168,18 +173,20 @@ export default function Menu({ me, tenant }) {
     if (error) return fail(error)
     setCsv('')
     setShowImport(false)
-    flash(`Imported ${unique.size} items`)
+    flash(t("Imported {n} items", { n: unique.size }))
     load()
   }
+
+  if (!ready) return <PageSkeleton variant="cards" />
 
   return (
     <section className="flex flex-col gap-space-lg">
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-space-md">
         <div>
-          <h2 className="font-headline-lg text-headline-lg text-on-surface">Menu</h2>
+          <h2 className="font-headline-lg text-headline-lg text-on-surface">{t("Menu")}</h2>
           <p className="font-body-md text-body-md text-on-surface-variant">
-            {items.length} dishes and drinks in {categories.length} categories
+            {t("{n} dishes and drinks in {c} categories", { n: items.length, c: categories.length })}
           </p>
         </div>
         {editable && (
@@ -196,16 +203,15 @@ export default function Menu({ me, tenant }) {
 
       {!editable && (
         <p className="font-body-sm text-body-sm text-on-surface-variant bg-surface-container-low rounded-lg px-space-md py-space-sm">
-          You can view the menu. Only Managers and above can change it.
+          {t("You can view the menu. Only Managers and above can change it.")}
         </p>
       )}
       {message && <p className="font-body-sm text-body-sm text-success">{message}</p>}
-      {error && <p className="font-body-sm text-body-sm text-error">{error}</p>}
 
       {/* Categories */}
       <div className="bg-surface-container-lowest rounded-xl shadow-sm p-space-lg flex flex-col gap-space-md">
         <div className="flex flex-wrap items-center gap-space-sm">
-          <CategoryPill active={filter === 'all'} onClick={() => setFilter('all')} label="All" count={items.length} />
+          <CategoryPill active={filter === 'all'} onClick={() => setFilter('all')} label={t("All")} count={items.length} />
           {categories.map((c) => (
             <div key={c.id} className="flex items-center gap-1">
               <CategoryPill
@@ -219,7 +225,7 @@ export default function Menu({ me, tenant }) {
                 <button
                   onClick={() => run(`cat-${c.id}`, () => toggleCategory(c))}
                   disabled={!!pending}
-                  title={c.is_active ? 'Hide category' : 'Show category'}
+                  title={c.is_active ? t("Hide category") : t("Show category")}
                   className="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container disabled:opacity-50"
                 >
                   {pending === `cat-${c.id}` ? <Spinner /> : <Icon name={c.is_active ? 'visibility' : 'visibility_off'} className="text-[18px]" />}
@@ -233,7 +239,7 @@ export default function Menu({ me, tenant }) {
             <input
               value={newCategory}
               onChange={(e) => setNewCategory(e.target.value)}
-              placeholder="New category name"
+              placeholder={t("New category name")}
               className={`${fieldClass} max-w-xs`}
             />
             <button disabled={!!pending} className={btnSecondary}>
@@ -269,7 +275,7 @@ export default function Menu({ me, tenant }) {
                     i.is_active ? 'bg-tertiary-fixed text-on-tertiary-fixed' : 'bg-surface-container-high text-on-surface-variant'
                   }`}
                 >
-                  {i.is_active ? 'Active' : 'Hidden'}
+                  {i.is_active ? t("Active") : t("Hidden")}
                 </span>
               </div>
 
@@ -277,14 +283,14 @@ export default function Menu({ me, tenant }) {
                 <div className="flex flex-col">
                   <span className="font-numeric-pos-lg text-numeric-pos-lg text-on-surface">{rupees(i.price)}</span>
                   <span className="font-body-sm text-body-sm text-on-surface-variant">
-                    per {i.unit} · tax {Number(i.tax_percent)}%
+                    {t("per {unit} · tax {tax}%", { unit: i.unit, tax: Number(i.tax_percent) })}
                   </span>
                 </div>
                 {editable && (
                   <div className="flex gap-1">
                     <button
                       onClick={() => openEdit(i)}
-                      title="Edit"
+                      title={t("Edit")}
                       className="p-2 rounded-lg text-primary hover:bg-primary-fixed/40"
                     >
                       <Icon name="edit" className="text-[20px]" />
@@ -292,7 +298,7 @@ export default function Menu({ me, tenant }) {
                     <button
                       onClick={() => run(`item-${i.id}`, () => toggleItem(i))}
                       disabled={!!pending}
-                      title={i.is_active ? 'Hide from billing' : 'Show on billing'}
+                      title={i.is_active ? t("Hide from billing") : t("Show on billing")}
                       className="p-2 rounded-lg text-on-surface-variant hover:bg-surface-container disabled:opacity-50"
                     >
                       {pending === `item-${i.id}` ? <Spinner className="text-[20px]" /> : <Icon name={i.is_active ? 'visibility_off' : 'visibility'} className="text-[20px]" />}
@@ -307,16 +313,16 @@ export default function Menu({ me, tenant }) {
 
       {/* Add / edit item dialog */}
       {form && (
-        <Dialog title={form.id ? 'Edit item' : 'Add item'} onClose={() => setForm(null)}>
+        <Dialog title={form.id ? t("Edit item") : t("Add item")} onClose={() => setForm(null)}>
           <form onSubmit={(e) => run('save-item', () => saveItem(e))} className="grid gap-space-md sm:grid-cols-2">
             <label className={`${labelClass} sm:col-span-2`}>
-              Item name
+              {t("Item name")}
               <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={fieldClass} />
             </label>
             <label className={labelClass}>
-              Category
+              {t("Category")}
               <select required value={form.category_id} onChange={(e) => setForm({ ...form, category_id: e.target.value })} className={fieldClass}>
-                <option value="">Choose</option>
+                <option value="">{t("Choose")}</option>
                 {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </label>
@@ -326,23 +332,23 @@ export default function Menu({ me, tenant }) {
                 onChange={(e) => setForm({ ...form, price: e.target.value })} className={fieldClass} />
             </label>
             <label className={labelClass}>
-              Tax %
+              {t("Tax %")}
               <input type="number" min="0" max="100" step="0.01" value={form.tax_percent}
                 onChange={(e) => setForm({ ...form, tax_percent: e.target.value })} className={fieldClass} />
             </label>
             <label className={labelClass}>
-              Unit
+              {t("Unit")}
               <input value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} className={fieldClass} />
             </label>
             <label className="flex items-center gap-2 font-body-md text-body-md text-on-surface sm:col-span-2">
               <input type="checkbox" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} />
-              Show on billing screen
+              {t("Show on billing screen")}
             </label>
             <div className="flex justify-end gap-space-sm sm:col-span-2">
-              <button type="button" onClick={() => setForm(null)} className={btnSecondary}>Cancel</button>
+              <button type="button" onClick={() => setForm(null)} className={btnSecondary}>{t("Cancel")}</button>
               <button disabled={!!pending} className={btnPrimary}>
                 {pending === 'save-item' && <Spinner />}
-                {form.id ? 'Save changes' : 'Add item'}
+                {form.id ? t("Save changes") : t("Add item")}
               </button>
             </div>
           </form>
@@ -351,7 +357,7 @@ export default function Menu({ me, tenant }) {
 
       {/* CSV import dialog */}
       {showImport && (
-        <Dialog title="Import many items" onClose={() => setShowImport(false)}>
+        <Dialog title={t("Import many items")} onClose={() => setShowImport(false)}>
           <div className="flex flex-col gap-space-md">
             <p className="font-body-sm text-body-sm text-on-surface-variant">
               One item per line: category, item, price, tax percent, unit. Missing categories are created automatically.
@@ -361,7 +367,7 @@ export default function Menu({ me, tenant }) {
             </code>
             <textarea value={csv} onChange={(e) => setCsv(e.target.value)} rows={8} className={`${fieldClass} font-mono`} />
             <div className="flex justify-end gap-space-sm">
-              <button type="button" onClick={() => setShowImport(false)} className={btnSecondary}>Cancel</button>
+              <button type="button" onClick={() => setShowImport(false)} className={btnSecondary}>{t("Cancel")}</button>
               <button type="button" onClick={() => run('import', importCsv)} disabled={!!pending} className={btnPrimary}>
                 {pending === 'import' && <Spinner />}
                 Import
@@ -399,7 +405,7 @@ function Dialog({ title, onClose, children }) {
       >
         <div className="flex items-center justify-between">
           <h3 className="font-headline-md text-headline-md text-on-surface">{title}</h3>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-surface-container text-on-surface-variant" title="Close">
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-surface-container text-on-surface-variant" title={t("Close")}>
             <Icon name="close" className="text-[20px]" />
           </button>
         </div>

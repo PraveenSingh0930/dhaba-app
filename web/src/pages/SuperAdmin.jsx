@@ -7,6 +7,9 @@ import { navigate, RESERVED_SLUGS } from '../lib/router'
 import { manageUsers } from '../lib/users'
 import { rupeesShort, dateTime, downloadCsv } from '../lib/format'
 import Login from './Login'
+import { PageSkeleton, ScreenLoader } from '../components/Skeleton'
+import { useToastError } from '../lib/toast'
+import { t } from '../lib/i18n'
 
 const GENERIC = { name: 'DhabaPOS', tagline: 'Platform owner console', logo_url: null }
 
@@ -40,12 +43,12 @@ const CLEAR_OPTIONS = [
 // Platform owner only
 export default function SuperAdmin() {
   const { session, profile, loading, signOut, signingOut } = useAuth()
-  if (loading) return <main className="min-h-screen flex items-center justify-center">Loading...</main>
+  if (loading) return <ScreenLoader label={t("Checking your access...")} />
   if (!session) return <Login branding={GENERIC} />
   if (!profile?.is_platform_admin) {
     return (
       <main className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center">
-        <p className="text-on-surface-variant">Only the platform owner can open this page.</p>
+        <p className="text-on-surface-variant">{t("Only the platform owner can open this page.")}</p>
         <button onClick={signOut} disabled={signingOut} className={btnGhost}>
           {signingOut && <Spinner />}
           Sign out
@@ -63,9 +66,10 @@ function Console({ profile, onSignOut, signingOut }) {
   const [filter, setFilter] = useState('all')
   const [logShop, setLogShop] = useState('all')
   const [message, setMessage] = useState('')
-  const [error, setError] = useState('')
+  const [, setError] = useToastError()
   const [togglingId, setTogglingId] = useState(null)
   const [modal, setModal] = useState(null) // 'create' | { type: 'edit' | 'clear', shop }
+  const [ready, setReady] = useState(false)
 
   async function load() {
     const [overview, log] = await Promise.all([
@@ -89,7 +93,7 @@ function Console({ profile, onSignOut, signingOut }) {
   }
 
   useEffect(() => {
-    load()
+    load().finally(() => setReady(true))
   }, [])
 
   const totals = useMemo(
@@ -105,9 +109,9 @@ function Console({ profile, onSignOut, signingOut }) {
 
   const attention = useMemo(() => {
     const items = []
-    shops.filter((s) => !s.is_active).forEach((s) => items.push({ shop: s, text: 'Suspended. Staff cannot sign in.' }))
-    shops.filter((s) => s.is_active && s.staff === 0).forEach((s) => items.push({ shop: s, text: 'No staff accounts. Nobody can sign in.' }))
-    shops.filter((s) => s.is_active && s.staff > 0 && s.bills === 0).forEach((s) => items.push({ shop: s, text: 'No bills in the last 7 days.' }))
+    shops.filter((s) => !s.is_active).forEach((s) => items.push({ shop: s, text: t("Suspended. Staff cannot sign in.") }))
+    shops.filter((s) => s.is_active && s.staff === 0).forEach((s) => items.push({ shop: s, text: t("No staff accounts. Nobody can sign in.") }))
+    shops.filter((s) => s.is_active && s.staff > 0 && s.bills === 0).forEach((s) => items.push({ shop: s, text: t("No bills in the last 7 days.") }))
     return items
   }, [shops])
 
@@ -122,7 +126,7 @@ function Console({ profile, onSignOut, signingOut }) {
     })
   }, [shops, search, filter])
 
-  const shopName = (id) => shops.find((s) => s.id === id)?.name ?? 'Unknown shop'
+  const shopName = (id) => shops.find((s) => s.id === id)?.name ?? t("Unknown shop")
   const visibleAudit = audit.filter((a) => logShop === 'all' || a.tenant_id === logShop).slice(0, 30)
 
   async function toggleShop(shop) {
@@ -132,15 +136,15 @@ function Console({ profile, onSignOut, signingOut }) {
     setTogglingId(null)
     if (toggleError) setError(toggleError.message)
     else {
-      setMessage(`${shop.name} ${shop.is_active ? 'suspended' : 'activated'}.`)
+      setMessage((shop.is_active ? t("{name} suspended.", { name: shop.name }) : t("{name} activated.", { name: shop.name })))
       load()
     }
   }
 
   function exportShops() {
     downloadCsv(`shops-${new Date().toISOString().slice(0, 10)}.csv`, [
-      ['Shop', 'Code', 'Status', 'Staff', 'Bills (7 days)', 'Revenue (7 days)'],
-      ...shops.map((s) => [s.name, s.slug, s.is_active ? 'Active' : 'Suspended', s.staff, s.bills, s.revenue]),
+      [t("Shop"), t("Code"), t("Status"), t("Staff"), t("Bills (7 days)"), t("Revenue (7 days)")],
+      ...shops.map((s) => [s.name, s.slug, s.is_active ? t("Active") : t("Suspended"), s.staff, s.bills, s.revenue]),
     ])
   }
 
@@ -151,18 +155,17 @@ function Console({ profile, onSignOut, signingOut }) {
     load()
   }
 
+  if (!ready) return <main className="min-h-screen bg-surface"><div className="max-w-7xl mx-auto w-full p-gutter"><PageSkeleton variant="cards" /></div></main>
   return (
     <main className="min-h-screen bg-surface">
       <div className="max-w-7xl mx-auto w-full p-gutter flex flex-col gap-space-lg">
         {/* Header */}
         <header className="flex flex-wrap items-center justify-between gap-space-md">
           <div className="flex items-center gap-space-md">
-            <div className="w-12 h-12 rounded-xl bg-primary flex items-center justify-center">
-              <Icon name="admin_panel_settings" filled className="text-on-primary text-[26px]" />
-            </div>
+            <img src="/dhabapos-wordmark.svg" alt="DhabaPOS" className="h-12 w-auto" />
             <div>
-              <h1 className="font-headline-lg text-headline-lg text-on-surface tracking-tight">Platform console</h1>
-              <p className="font-body-sm text-body-sm text-on-surface-variant">Signed in as {profile.full_name || 'Platform owner'}</p>
+              <h1 className="font-headline-lg text-headline-lg text-on-surface tracking-tight">{t("Platform console")}</h1>
+              <p className="font-body-sm text-body-sm text-on-surface-variant">Signed in as {profile.full_name || t("Platform owner")}</p>
             </div>
           </div>
           <div className="flex flex-wrap gap-space-sm">
@@ -184,19 +187,18 @@ function Console({ profile, onSignOut, signingOut }) {
         {message && (
           <div className="flex items-center justify-between gap-space-md rounded-lg bg-tertiary-fixed/40 text-on-tertiary-fixed px-space-md py-space-sm">
             <span className="font-label-md text-label-md">{message}</span>
-            <button onClick={() => setMessage('')} className="p-1 rounded hover:bg-black/5" aria-label="Dismiss">
+            <button onClick={() => setMessage('')} className="p-1 rounded hover:bg-black/5" aria-label={t("Dismiss")}>
               <Icon name="close" className="text-[18px]" />
             </button>
           </div>
         )}
-        {error && <p className="rounded-lg bg-error-container text-on-error-container px-space-md py-space-sm text-sm">{error}</p>}
 
         {/* Key numbers */}
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-space-md">
-          <Kpi icon="storefront" label="Active shops" value={`${totals.active} of ${totals.total}`} sub="shops live" tone="primary" />
-          <Kpi icon="groups" label="Staff accounts" value={totals.staff} sub="across all shops" tone="secondary" />
-          <Kpi icon="receipt_long" label="Bills (7 days)" value={totals.bills} sub="all shops" tone="tertiary" />
-          <Kpi icon="payments" label="Revenue (7 days)" value={rupeesShort(totals.revenue)} sub="all shops" tone="primary" />
+          <Kpi icon="storefront" label={t("Active shops")} value={t("{active} of {total}", { active: totals.active, total: totals.total })} sub={t("shops live")} tone="primary" />
+          <Kpi icon="groups" label={t("Staff accounts")} value={totals.staff} sub={t("across all shops")} tone="secondary" />
+          <Kpi icon="receipt_long" label={t("Bills (7 days)")} value={totals.bills} sub={t("all shops")} tone="tertiary" />
+          <Kpi icon="payments" label={t("Revenue (7 days)")} value={rupeesShort(totals.revenue)} sub={t("all shops")} tone="primary" />
         </section>
 
         {/* Needs attention */}
@@ -212,7 +214,7 @@ function Console({ profile, onSignOut, signingOut }) {
                     <strong>{a.shop.name}</strong> · {a.text}
                   </span>
                   <button onClick={() => setModal({ type: 'edit', shop: a.shop })} className="font-label-md text-label-md text-primary hover:underline">
-                    Review
+                    {t("Review")}
                   </button>
                 </li>
               ))}
@@ -223,23 +225,23 @@ function Console({ profile, onSignOut, signingOut }) {
         {/* Shops */}
         <section className="flex flex-col gap-space-md">
           <div className="flex flex-wrap items-center justify-between gap-space-md">
-            <h2 className="font-headline-md text-headline-md text-on-surface">Shops</h2>
+            <h2 className="font-headline-md text-headline-md text-on-surface">{t("Shops")}</h2>
             <div className="flex flex-wrap items-center gap-space-sm">
               <div className="relative">
                 <Icon name="search" className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-[18px]" />
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search shops"
+                  placeholder={t("Search shops")}
                   className="bg-surface-container-lowest rounded-lg pl-9 pr-3 py-2 font-body-md text-body-md w-56 shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
                 />
               </div>
               <div className="inline-flex p-1 bg-surface-container-low rounded-lg gap-1">
                 {[
-                  { id: 'all', label: 'All' },
-                  { id: 'active', label: 'Active' },
-                  { id: 'quiet', label: 'No sales' },
-                  { id: 'suspended', label: 'Suspended' },
+                  { id: 'all', label: t("All") },
+                  { id: 'active', label: t("Active") },
+                  { id: 'quiet', label: t("No sales") },
+                  { id: 'suspended', label: t("Suspended") },
                 ].map((f) => (
                   <button
                     key={f.id}
@@ -257,7 +259,7 @@ function Console({ profile, onSignOut, signingOut }) {
 
           {visibleShops.length === 0 ? (
             <div className={`${panel} text-center text-on-surface-variant`}>
-              {shops.length === 0 ? 'No shops yet. Create the first one with New shop.' : 'No shops match these filters.'}
+              {shops.length === 0 ? t("No shops yet. Create the first one with New shop.") : t("No shops match these filters.")}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-space-md">
@@ -281,21 +283,21 @@ function Console({ profile, onSignOut, signingOut }) {
         <section className={`${panel} flex flex-col gap-space-md`}>
           <div className="flex flex-wrap items-center justify-between gap-space-md">
             <div>
-              <h2 className="font-headline-sm text-headline-sm text-on-surface">Activity</h2>
-              <p className="font-body-sm text-body-sm text-on-surface-variant">Recent changes across the platform</p>
+              <h2 className="font-headline-sm text-headline-sm text-on-surface">{t("Activity")}</h2>
+              <p className="font-body-sm text-body-sm text-on-surface-variant">{t("Recent changes across the platform")}</p>
             </div>
             <select
               value={logShop}
               onChange={(e) => setLogShop(e.target.value)}
               className="bg-surface-container-low rounded-lg px-space-md py-2 font-body-md text-body-md"
             >
-              <option value="all">All shops</option>
+              <option value="all">{t("All shops")}</option>
               {shops.map((s) => (
                 <option key={s.id} value={s.id}>{s.name}</option>
               ))}
             </select>
           </div>
-          {visibleAudit.length === 0 && <p className="text-on-surface-variant">Nothing logged yet.</p>}
+          {visibleAudit.length === 0 && <p className="text-on-surface-variant">{t("Nothing logged yet.")}</p>}
           <ul className="flex flex-col divide-y divide-surface-container">
             {visibleAudit.map((a, i) => (
               <li key={i} className="py-space-sm flex flex-wrap items-center justify-between gap-space-sm">
@@ -304,8 +306,8 @@ function Console({ profile, onSignOut, signingOut }) {
                     <Icon name={a.action.includes('clear') ? 'delete_sweep' : a.action.includes('password') ? 'key' : 'history'} className="text-[18px] text-primary" />
                   </span>
                   <div className="min-w-0">
-                    <p className="font-label-md text-label-md text-on-surface">{ACTION_LABELS[a.action] || a.action.replaceAll('_', ' ')}</p>
-                    <p className="font-body-sm text-body-sm text-on-surface-variant truncate">{a.tenant_id ? shopName(a.tenant_id) : 'Platform'}</p>
+                    <p className="font-label-md text-label-md text-on-surface">{t(ACTION_LABELS[a.action]) || a.action.replaceAll('_', ' ')}</p>
+                    <p className="font-body-sm text-body-sm text-on-surface-variant truncate">{a.tenant_id ? shopName(a.tenant_id) : t("Platform")}</p>
                   </div>
                 </div>
                 <span className="font-label-sm text-label-sm text-on-surface-variant">{dateTime(a.created_at)}</span>
@@ -344,10 +346,10 @@ function Kpi({ icon, label, value, sub, tone }) {
 }
 
 function StatusPill({ shop }) {
-  if (!shop.is_active) return <span className="px-2 py-0.5 rounded-full bg-error-container text-on-error-container font-label-sm text-label-sm">Suspended</span>
-  if (shop.staff === 0) return <span className="px-2 py-0.5 rounded-full bg-primary-fixed text-primary font-label-sm text-label-sm">No staff</span>
+  if (!shop.is_active) return <span className="px-2 py-0.5 rounded-full bg-error-container text-on-error-container font-label-sm text-label-sm">{t("Suspended")}</span>
+  if (shop.staff === 0) return <span className="px-2 py-0.5 rounded-full bg-primary-fixed text-primary font-label-sm text-label-sm">{t("No staff")}</span>
   if (shop.bills === 0) return <span className="px-2 py-0.5 rounded-full bg-surface-container-high text-secondary font-label-sm text-label-sm">No sales (7d)</span>
-  return <span className="px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed font-label-sm text-label-sm">Active</span>
+  return <span className="px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed font-label-sm text-label-sm">{t("Active")}</span>
 }
 
 function ShopCard({ shop, toggling, disabled, onOpen, onEdit, onToggle, onClear }) {
@@ -368,15 +370,15 @@ function ShopCard({ shop, toggling, disabled, onOpen, onEdit, onToggle, onClear 
 
       <div className="grid grid-cols-3 gap-space-xs bg-surface-container-low rounded-lg p-space-sm text-center">
         <div>
-          <p className="font-label-sm text-label-sm text-on-surface-variant">Staff</p>
+          <p className="font-label-sm text-label-sm text-on-surface-variant">{t("Staff")}</p>
           <p className="font-numeric-pos-md text-numeric-pos-md text-on-surface">{shop.staff}</p>
         </div>
         <div>
-          <p className="font-label-sm text-label-sm text-on-surface-variant">Bills 7d</p>
+          <p className="font-label-sm text-label-sm text-on-surface-variant">{t("Bills 7d")}</p>
           <p className="font-numeric-pos-md text-numeric-pos-md text-on-surface">{shop.bills}</p>
         </div>
         <div>
-          <p className="font-label-sm text-label-sm text-on-surface-variant">Revenue 7d</p>
+          <p className="font-label-sm text-label-sm text-on-surface-variant">{t("Revenue 7d")}</p>
           <p className="font-numeric-pos-md text-numeric-pos-md text-on-surface">{rupeesShort(shop.revenue)}</p>
         </div>
       </div>
@@ -390,7 +392,7 @@ function ShopCard({ shop, toggling, disabled, onOpen, onEdit, onToggle, onClear 
         </button>
         <button onClick={onToggle} disabled={disabled} className={`${btnGhost} !py-1.5`}>
           {toggling ? <Spinner className="text-[16px]" /> : <Icon name={shop.is_active ? 'pause_circle' : 'play_circle'} className="text-[16px]" />}
-          {shop.is_active ? 'Suspend' : 'Activate'}
+          {shop.is_active ? t("Suspend") : t("Activate")}
         </button>
         <button onClick={onClear} className={`${btnDanger} !py-1.5 ml-auto`}>
           <Icon name="delete_sweep" className="text-[16px]" /> Clear data
@@ -413,7 +415,7 @@ function Modal({ title, subtitle, onClose, children, wide }) {
             <h2 className="font-headline-sm text-headline-sm text-on-surface">{title}</h2>
             {subtitle && <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">{subtitle}</p>}
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-surface-container-high" aria-label="Close">
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-surface-container-high" aria-label={t("Close")}>
             <Icon name="close" className="text-[20px]" />
           </button>
         </div>
@@ -427,14 +429,14 @@ function CreateShopDialog({ onClose, onCreated }) {
   const blank = { name: '', slug: '', tagline: '', adminName: '', adminEmail: '', adminPassword: '' }
   const [form, setForm] = useState(blank)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [, setError] = useToastError()
 
   async function submit(e) {
     e.preventDefault()
     setError('')
     const slug = form.slug.trim().toLowerCase()
     if (!/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(slug) || RESERVED_SLUGS.includes(slug)) {
-      return setError('Shop code: 3 to 40 letters, numbers or dashes, and not a reserved word.')
+      return setError(t("Shop code: 3 to 40 letters, numbers or dashes, and not a reserved word."))
     }
     setBusy(true)
     const { data: tenant, error: tenantError } = await supabase
@@ -455,7 +457,7 @@ function CreateShopDialog({ onClose, onCreated }) {
         full_name: form.adminName.trim(),
         role: 'admin',
       })
-      onCreated(`Shop "${form.name.trim()}" created. Open it at /${slug}`)
+      onCreated(t("Shop {name} created. Open it at /{slug}", { name: form.name.trim(), slug }))
     } catch (err) {
       setBusy(false)
       setError(`The shop was created, but its Admin could not be added: ${err.message}`)
@@ -463,38 +465,37 @@ function CreateShopDialog({ onClose, onCreated }) {
   }
 
   return (
-    <Modal title="New shop" subtitle="Creates the shop and its first Admin. You can add more staff later." onClose={busy ? () => {} : onClose} wide>
+    <Modal title={t("New shop")} subtitle={t("Creates the shop and its first Admin. You can add more staff later.")} onClose={busy ? () => {} : onClose} wide>
       <form onSubmit={submit} className="grid gap-space-md md:grid-cols-2">
         <label className={labelCls}>
-          Shop name
+          {t("Shop name")}
           <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={field} />
         </label>
         <label className={labelCls}>
           Shop code (web address)
-          <input required value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} placeholder="e.g. newdhaba" className={field} />
+          <input required value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} placeholder={t("e.g. newdhaba")} className={field} />
         </label>
         <label className={`${labelCls} md:col-span-2`}>
-          Tagline
+          {t("Tagline")}
           <input value={form.tagline} onChange={(e) => setForm({ ...form, tagline: e.target.value })} className={field} />
         </label>
         <label className={labelCls}>
-          First Admin name
+          {t("First Admin name")}
           <input required value={form.adminName} onChange={(e) => setForm({ ...form, adminName: e.target.value })} className={field} />
         </label>
         <label className={labelCls}>
-          First Admin email
+          {t("First Admin email")}
           <input required type="email" value={form.adminEmail} onChange={(e) => setForm({ ...form, adminEmail: e.target.value })} className={field} />
         </label>
         <label className={`${labelCls} md:col-span-2`}>
           Temporary password (at least 8 characters)
           <input required minLength={8} value={form.adminPassword} onChange={(e) => setForm({ ...form, adminPassword: e.target.value })} className={field} />
         </label>
-        {error && <p className="md:col-span-2 text-sm text-error">{error}</p>}
         <div className="md:col-span-2 flex justify-end gap-space-sm">
-          <button type="button" onClick={onClose} disabled={busy} className={btnGhost}>Cancel</button>
+          <button type="button" onClick={onClose} disabled={busy} className={btnGhost}>{t("Cancel")}</button>
           <button disabled={busy} className={btnPrimary}>
             {busy && <Spinner />}
-            {busy ? 'Creating...' : 'Create shop'}
+            {busy ? t("Creating...") : t("Create shop")}
           </button>
         </div>
       </form>
@@ -505,7 +506,7 @@ function CreateShopDialog({ onClose, onCreated }) {
 function EditShopDialog({ shop, onClose, onSaved }) {
   const [form, setForm] = useState(null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [, setError] = useToastError()
 
   useEffect(() => {
     supabase
@@ -534,44 +535,43 @@ function EditShopDialog({ shop, onClose, onSaved }) {
     })
     setBusy(false)
     if (saveError) return setError(saveError.message)
-    onSaved(`${form.name} details saved.`)
+    onSaved(t("{name} details saved.", { name: form.name }))
   }
 
   return (
-    <Modal title={`Edit ${shop.name}`} subtitle={`Shop code /${shop.slug} stays the same.`} onClose={onClose} wide>
+    <Modal title={t("Edit {name}", { name: shop.name })} subtitle={t("Shop code /{slug} stays the same.", { slug: shop.slug })} onClose={onClose} wide>
       {!form ? (
-        <p className="text-on-surface-variant flex items-center gap-2"><Spinner /> Loading details...</p>
+        <p className="text-on-surface-variant flex items-center gap-2"><Spinner /> {t("Loading details...")}</p>
       ) : (
         <form onSubmit={save} className="grid gap-space-md md:grid-cols-2">
           <label className={labelCls}>
-            Shop name
+            {t("Shop name")}
             <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={field} />
           </label>
           <label className={labelCls}>
-            Tagline
+            {t("Tagline")}
             <input value={form.tagline} onChange={(e) => setForm({ ...form, tagline: e.target.value })} className={field} />
           </label>
           <label className={`${labelCls} md:col-span-2`}>
-            Address
+            {t("Address")}
             <input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className={field} />
           </label>
           <label className={labelCls}>
-            GSTIN
+            {t("GSTIN")}
             <input value={form.gstin} onChange={(e) => setForm({ ...form, gstin: e.target.value })} className={field} />
           </label>
           <label className={labelCls}>
-            Brand colour
+            {t("Brand colour")}
             <div className="flex items-center gap-2">
               <input type="color" value={form.primary_color} onChange={(e) => setForm({ ...form, primary_color: e.target.value })} className="h-11 w-14 rounded-lg bg-surface-container-low p-1" />
               <span className="font-body-md text-body-md text-on-surface">{form.primary_color}</span>
             </div>
           </label>
-          {error && <p className="md:col-span-2 text-sm text-error">{error}</p>}
           <div className="md:col-span-2 flex justify-end gap-space-sm">
-            <button type="button" onClick={onClose} className={btnGhost}>Cancel</button>
+            <button type="button" onClick={onClose} className={btnGhost}>{t("Cancel")}</button>
             <button disabled={busy} className={btnPrimary}>
               {busy && <Spinner />}
-              {busy ? 'Saving...' : 'Save details'}
+              {busy ? t("Saving...") : t("Save details")}
             </button>
           </div>
         </form>
@@ -584,7 +584,7 @@ function ClearDataDialog({ shop, onClose, onDone }) {
   const [picked, setPicked] = useState({})
   const [typed, setTyped] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [, setError] = useToastError()
   const [result, setResult] = useState(null)
 
   const chosen = CLEAR_OPTIONS.filter((o) => picked[o.id]).map((o) => o.id)
@@ -605,7 +605,7 @@ function ClearDataDialog({ shop, onClose, onDone }) {
       if (chosen.includes('users')) {
         await manageUsers({ action: 'clear_users', tenant_id: shop.id })
       }
-      setResult(counts ? `Cleared: ${Object.entries(counts).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k.replaceAll('_', ' ')}`).join(', ') || 'nothing to clear'}` : 'Staff logins deleted.')
+      setResult(counts ? `Cleared: ${Object.entries(counts).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k.replaceAll('_', ' ')}`).join(', ') || t("nothing to clear")}` : t("Staff logins deleted."))
       setPicked({})
       setTyped('')
       onDone()
@@ -617,14 +617,14 @@ function ClearDataDialog({ shop, onClose, onDone }) {
   }
 
   return (
-    <Modal title={`Clear data for ${shop.name}`} subtitle="This cannot be undone. The shop, its branding and settings stay." onClose={busy ? () => {} : onClose}>
+    <Modal title={`Clear data for ${shop.name}`} subtitle={t("This cannot be undone. The shop, its branding and settings stay.")} onClose={busy ? () => {} : onClose}>
       <div className="flex flex-col gap-2">
         {CLEAR_OPTIONS.map((o) => (
           <label key={o.id} className={`flex items-start gap-3 p-space-sm rounded-lg cursor-pointer ${picked[o.id] ? 'bg-error-container/40' : 'bg-surface-container-low'}`}>
             <input type="checkbox" className="mt-1 accent-[var(--color-error)]" checked={!!picked[o.id]} onChange={(e) => setPicked({ ...picked, [o.id]: e.target.checked })} />
             <span className="flex flex-col">
-              <span className="font-label-lg text-label-lg text-on-surface">{o.label}</span>
-              <span className="font-body-sm text-body-sm text-on-surface-variant">{o.note}</span>
+              <span className="font-label-lg text-label-lg text-on-surface">{t(o.label)}</span>
+              <span className="font-body-sm text-body-sm text-on-surface-variant">{t(o.note)}</span>
             </span>
           </label>
         ))}
@@ -635,11 +635,10 @@ function ClearDataDialog({ shop, onClose, onDone }) {
         <input value={typed} onChange={(e) => setTyped(e.target.value)} className={field} placeholder={shop.slug} />
       </label>
 
-      {error && <p className="text-sm text-error">{error}</p>}
       {result && <p className="text-sm text-success">{result}</p>}
 
       <div className="flex justify-end gap-space-sm">
-        <button onClick={onClose} disabled={busy} className={btnGhost}>Close</button>
+        <button onClick={onClose} disabled={busy} className={btnGhost}>{t("Close")}</button>
         <button onClick={clear} disabled={!ready} className="inline-flex items-center gap-2 px-space-md py-2 rounded-lg bg-error text-on-error font-label-lg text-label-lg disabled:opacity-40">
           {busy && <Spinner />}
           Clear selected data

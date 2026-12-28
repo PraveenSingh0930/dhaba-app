@@ -3,6 +3,9 @@ import { useAuth } from '../lib/auth'
 import { BRAND } from '../brand'
 import Icon from '../components/Icon'
 import Spinner from '../components/Spinner'
+import SmartImage from '../components/SmartImage'
+import { useToastError } from '../lib/toast'
+import { t, LanguageSwitch } from '../lib/i18n'
 
 // Password login only (no PIN, no Cashier/Owner tabs), as agreed.
 export default function Login({ branding }) {
@@ -10,7 +13,7 @@ export default function Login({ branding }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
-  const [error, setError] = useState('')
+  const [, setError] = useToastError()
   const [busy, setBusy] = useState(false)
 
   async function handleSubmit(e) {
@@ -19,7 +22,7 @@ export default function Login({ branding }) {
     setBusy(true)
     const { error } = await signIn(email.trim(), password)
     setBusy(false)
-    if (error) setError('Email or password is incorrect.')
+    if (error) setError(t("Email or password is incorrect."))
   }
 
   return (
@@ -27,21 +30,22 @@ export default function Login({ branding }) {
       <div className="flex flex-col w-full items-center justify-center py-space-xl">
         <div className="relative w-full max-w-md bg-surface-container-lowest rounded-xl shadow-xl p-8 sm:p-10 flex flex-col items-center">
           <div className="absolute -top-10 left-1/2 -translate-x-1/2 w-48 h-16 bg-primary/10 rounded-full blur-2xl pointer-events-none" />
+          <div className="absolute top-4 right-4">
+            <LanguageSwitch />
+          </div>
           <div className="flex flex-col items-center text-center mb-8">
             {branding?.logo_url ? (
-              <img src={branding.logo_url} alt="" className="w-14 h-14 rounded-full object-cover shadow-md mb-3" />
+              <SmartImage src={branding.logo_url} alt="" rounded="rounded-full" className="w-14 h-14 shadow-md mb-3" />
             ) : (
-              <div className="w-14 h-14 rounded-full bg-primary flex items-center justify-center shadow-md mb-3">
-                <Icon name="restaurant" filled className="text-on-primary text-3xl" />
-              </div>
+              <img src="/favicon.svg" alt="DhabaPOS" className="w-14 h-14 shadow-md mb-3" />
             )}
             <h1 className="font-headline-lg text-headline-lg text-on-surface tracking-tight">{branding?.name}</h1>
-            <p className="font-body-md text-body-md text-on-surface-variant mt-1">{branding?.tagline}</p>
+            <p className="font-body-md text-body-md text-on-surface-variant mt-1">{t(branding?.tagline || '')}</p>
           </div>
 
           <form onSubmit={handleSubmit} className="w-full flex flex-col gap-5">
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="login-email" className="font-label-md text-label-md text-on-surface-variant">Email</label>
+              <label htmlFor="login-email" className="font-label-md text-label-md text-on-surface-variant">{t("Email")}</label>
               <div className="relative flex items-center">
                 <Icon name="badge" className="absolute left-3.5 text-secondary text-xl pointer-events-none" />
                 <input
@@ -51,14 +55,14 @@ export default function Login({ branding }) {
                   autoComplete="username"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
+                  placeholder={t("you@example.com")}
                   className="w-full h-12 pl-11 pr-4 bg-surface-container-low text-on-surface font-body-lg text-body-lg rounded-lg placeholder:text-secondary/60 focus:outline-none focus:bg-surface-container-lowest transition-colors"
                 />
               </div>
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="login-password" className="font-label-md text-label-md text-on-surface-variant">Password</label>
+              <label htmlFor="login-password" className="font-label-md text-label-md text-on-surface-variant">{t("Password")}</label>
               <div className="relative flex items-center">
                 <Icon name="key" className="absolute left-3.5 text-secondary text-xl pointer-events-none" />
                 <input
@@ -72,7 +76,7 @@ export default function Login({ branding }) {
                 />
                 <button
                   type="button"
-                  aria-label="Show or hide password"
+                  aria-label={t("Show or hide password")}
                   onClick={() => setShowPassword((s) => !s)}
                   className="absolute right-0 top-0 bottom-0 px-3.5 flex items-center justify-center text-secondary hover:text-on-surface transition-colors"
                 >
@@ -81,7 +85,6 @@ export default function Login({ branding }) {
               </div>
             </div>
 
-            {error && <p className="text-sm text-error">{error}</p>}
 
             <button
               type="submit"
@@ -89,7 +92,7 @@ export default function Login({ branding }) {
               className="w-full mt-2 py-3.5 px-6 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-headline-sm text-headline-sm transition-all active:scale-[0.99] flex items-center justify-center gap-2 shadow-md hover:shadow-lg disabled:opacity-60"
             >
               {busy && <Spinner />}
-              <span>{busy ? 'Signing in...' : 'Sign In'}</span>
+              <span>{busy ? t("Signing in...") : t("Sign In")}</span>
               {!busy && <Icon name="arrow_forward" className="text-xl" />}
             </button>
           </form>

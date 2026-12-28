@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import Icon from './Icon'
 import Spinner from './Spinner'
+import SmartImage from './SmartImage'
 import { BRAND } from '../brand'
 import { ROLE_LABELS } from '../lib/permissions'
+import { t, LanguageSwitch } from '../lib/i18n'
 
 function useOnline() {
   const [online, setOnline] = useState(navigator.onLine)
@@ -19,27 +21,30 @@ function useOnline() {
   return online
 }
 
-const shiftLabel = () => (new Date().getHours() < 16 ? 'Shift 1 • Lunch' : 'Shift 2 • Dinner')
+const shiftLabel = () => (new Date().getHours() < 16 ? t('Shift 1 • Lunch') : t('Shift 2 • Dinner'))
 
 // Stitch header and status bar around every screen.
 // Wide screens: tabs in the header. Phones: a side menu opened from the ☰ button.
 export default function Shell({ profile, tenant, tabs, page, onNavigate, onSignOut, signingOut, children }) {
   const online = useOnline()
   const [menuOpen, setMenuOpen] = useState(false)
-  const name = profile.full_name || 'Staff'
-  const roleText = profile.is_platform_admin ? 'Platform Owner' : ROLE_LABELS[profile.role]
+  const name = profile.full_name || t("Staff")
+  const roleText = profile.is_platform_admin ? t("Platform Owner") : t(ROLE_LABELS[profile.role])
 
   function go(id) {
     setMenuOpen(false)
     onNavigate(id)
   }
 
-  const logo = tenant.logo_url ? (
-    <img src={tenant.logo_url} alt="" className="h-9 w-9 shrink-0 rounded-xl object-cover" />
-  ) : (
+  const fallbackLogo = (
     <div className="h-9 w-9 shrink-0 rounded-xl bg-primary flex items-center justify-center">
       <Icon name="restaurant" filled className="text-on-primary text-[20px]" />
     </div>
+  )
+  const logo = tenant.logo_url ? (
+    <SmartImage src={tenant.logo_url} alt="" rounded="rounded-xl" className="h-9 w-9 shrink-0" fallback={fallbackLogo} />
+  ) : (
+    fallbackLogo
   )
 
   return (
@@ -49,7 +54,7 @@ export default function Shell({ profile, tenant, tabs, page, onNavigate, onSignO
           <div className="flex items-center gap-space-sm min-w-0">
             <button
               onClick={() => setMenuOpen(true)}
-              aria-label="Open menu"
+              aria-label={t("Open menu")}
               className="md:hidden shrink-0 p-1.5 -ml-1.5 rounded-lg text-on-surface hover:bg-surface-container-high"
             >
               <Icon name="menu" className="text-[26px]" />
@@ -62,30 +67,31 @@ export default function Shell({ profile, tenant, tabs, page, onNavigate, onSignO
           </div>
 
           <nav className="hidden md:flex items-center gap-space-xs bg-brand/25 p-space-xs rounded-xl overflow-x-auto">
-            {tabs.map((t) => (
+            {tabs.map((tab) => (
               <button
-                key={t.id}
-                onClick={() => go(t.id)}
-                aria-current={page === t.id ? 'page' : undefined}
+                key={tab.id}
+                onClick={() => go(tab.id)}
+                aria-current={page === tab.id ? 'page' : undefined}
                 className={`px-space-md py-space-xs rounded-lg transition-colors whitespace-nowrap ${
-                  page === t.id
+                  page === tab.id
                     ? 'bg-primary-container text-on-primary-container font-label-lg text-label-lg'
                     : 'font-label-lg text-label-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
                 }`}
               >
-                {t.label}
+                {tab.label}
               </button>
             ))}
           </nav>
 
           <div className="flex items-center gap-space-md shrink-0">
+            <LanguageSwitch className="hidden sm:inline-flex" />
             <div className="hidden sm:flex items-center gap-space-xs bg-surface-container px-space-sm py-space-xs rounded-full">
               <span className={`h-2 w-2 rounded-full ${online ? 'bg-tertiary-container animate-pulse' : 'bg-error'}`} />
-              <span className="font-label-md text-label-md text-on-surface">{online ? 'Online' : 'Offline'}</span>
+              <span className="font-label-md text-label-md text-on-surface">{online ? t("Online") : t("Offline")}</span>
             </div>
             <div className="hidden xl:flex flex-col text-right">
               <span className="font-label-md text-label-md text-on-surface font-semibold">{shiftLabel()}</span>
-              <span className="font-body-sm text-body-sm text-on-surface-variant">Terminal #01</span>
+              <span className="font-body-sm text-body-sm text-on-surface-variant">{t("Terminal #01")}</span>
             </div>
             <div className="flex items-center gap-space-sm bg-surface-container-low px-space-sm py-space-xs rounded-full">
               <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center">
@@ -103,7 +109,7 @@ export default function Shell({ profile, tenant, tabs, page, onNavigate, onSignO
             >
               {signingOut && <Spinner className="text-[16px]" />}
               <Icon name="logout" className="text-[16px]" />
-              <span>Logout</span>
+              <span>{t("Logout")}</span>
             </button>
           </div>
         </div>
@@ -119,7 +125,7 @@ export default function Shell({ profile, tenant, tabs, page, onNavigate, onSignO
                 {logo}
                 <span className="font-headline-sm text-headline-sm text-on-surface truncate">{tenant.name}</span>
               </div>
-              <button onClick={() => setMenuOpen(false)} aria-label="Close menu" className="shrink-0 p-1.5 rounded-lg hover:bg-surface-container-high">
+              <button onClick={() => setMenuOpen(false)} aria-label={t("Close menu")} className="shrink-0 p-1.5 rounded-lg hover:bg-surface-container-high">
                 <Icon name="close" className="text-[24px]" />
               </button>
             </div>
@@ -135,22 +141,25 @@ export default function Shell({ profile, tenant, tabs, page, onNavigate, onSignO
             </div>
 
             <nav className="flex-1 overflow-y-auto p-space-sm flex flex-col gap-1">
-              {tabs.map((t) => (
+              {tabs.map((tab) => (
                 <button
-                  key={t.id}
-                  onClick={() => go(t.id)}
-                  aria-current={page === t.id ? 'page' : undefined}
+                  key={tab.id}
+                  onClick={() => go(tab.id)}
+                  aria-current={page === tab.id ? 'page' : undefined}
                   className={`text-left px-space-md py-space-sm rounded-lg transition-colors ${
-                    page === t.id
+                    page === tab.id
                       ? 'bg-primary-container text-on-primary-container font-label-lg text-label-lg'
                       : 'font-label-lg text-label-lg text-on-surface hover:bg-surface-container-high'
                   }`}
                 >
-                  {t.label}
+                  {tab.label}
                 </button>
               ))}
             </nav>
 
+            <div className="px-space-md py-space-sm border-t border-neutral-200 flex justify-center">
+              <LanguageSwitch />
+            </div>
             <div className="p-space-md border-t border-neutral-200">
               <button
                 onClick={onSignOut}
@@ -158,7 +167,7 @@ export default function Shell({ profile, tenant, tabs, page, onNavigate, onSignO
                 className="w-full flex items-center justify-center gap-2 px-space-md py-space-sm rounded-lg border border-neutral-300 text-secondary font-label-lg text-label-lg hover:text-error hover:bg-error-container/20 disabled:opacity-60"
               >
                 {signingOut ? <Spinner /> : <Icon name="logout" className="text-[18px]" />}
-                <span>Logout</span>
+                <span>{t("Logout")}</span>
               </button>
             </div>
           </aside>
@@ -166,7 +175,7 @@ export default function Shell({ profile, tenant, tabs, page, onNavigate, onSignO
       )}
 
       <main className="w-full pt-16 pb-12 bg-surface min-h-screen px-gutter">
-        <div className="pt-2 pb-8">{children}</div>
+        <div key={page} className="pt-2 pb-8 page-enter">{children}</div>
       </main>
 
       <footer className="fixed bottom-0 left-0 right-0 w-full z-40 bg-surface-container-lowest shadow-[0_-1px_8px_rgba(0,0,0,0.04)] h-10 px-gutter flex items-center justify-between no-print">
@@ -178,7 +187,7 @@ export default function Shell({ profile, tenant, tabs, page, onNavigate, onSignO
           <span className="hidden sm:inline font-body-sm text-body-sm text-on-surface-variant">DhabaPOS {BRAND.version} • Highway Edition</span>
           <div className="flex items-center gap-space-xs">
             <Icon name={online ? 'cloud_done' : 'cloud_off'} className={`text-[16px] ${online ? 'text-tertiary-container' : 'text-error'}`} />
-            <span className="font-label-sm text-label-sm text-on-surface-variant">{online ? 'Synced' : 'Offline'}</span>
+            <span className="font-label-sm text-label-sm text-on-surface-variant">{online ? t("Synced") : t("Offline")}</span>
           </div>
         </div>
       </footer>

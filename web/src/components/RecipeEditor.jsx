@@ -4,6 +4,9 @@ import Icon from './Icon'
 import Spinner from './Spinner'
 import { usePending } from '../lib/usePending'
 import { canManageMenu } from '../lib/permissions'
+import { PageSkeleton } from './Skeleton'
+import { useToastError } from '../lib/toast'
+import { t } from '../lib/i18n'
 
 // Links each menu item to the ingredients it uses. Billing uses these to reduce stock.
 export default function RecipeEditor({ me, tenant }) {
@@ -15,8 +18,10 @@ export default function RecipeEditor({ me, tenant }) {
   const [itemId, setItemId] = useState('')
   const [rows, setRows] = useState([])
   const [message, setMessage] = useState('')
-  const [error, setError] = useState('')
+  const [, setError] = useToastError()
   const [pending, run] = usePending()
+
+  const [ready, setReady] = useState(false)
 
   async function load() {
     const [m, i, u, r] = await Promise.all([
@@ -34,7 +39,7 @@ export default function RecipeEditor({ me, tenant }) {
   }
 
   useEffect(() => {
-    load()
+    load().finally(() => setReady(true))
   }, [])
 
   // Show the saved recipe when a menu item is chosen
@@ -60,7 +65,7 @@ export default function RecipeEditor({ me, tenant }) {
   async function save() {
     setError('')
     setMessage('')
-    if (!itemId) return setError('Choose a menu item first.')
+    if (!itemId) return setError(t("Choose a menu item first."))
     const clean = rows.filter((r) => r.ingredient_id && Number(r.qty) > 0 && r.unit)
     const { error: delError } = await supabase.from('recipes').delete().eq('menu_item_id', itemId)
     if (delError) return setError(delError.message)
@@ -70,16 +75,16 @@ export default function RecipeEditor({ me, tenant }) {
       )
       if (error) return setError(error.message)
     }
-    setMessage(clean.length ? 'Recipe saved' : 'Recipe cleared')
+    setMessage(clean.length ? t("Recipe saved") : t("Recipe cleared"))
     load()
   }
 
   async function deleteRecipe(menuItemId, name) {
-    if (!window.confirm(`Delete the recipe for "${name}"? The dish will stop reducing stock.`)) return
+    if (!window.confirm(t("Delete the recipe for {name}? The dish will stop reducing stock.", { name }))) return
     const { error } = await supabase.from('recipes').delete().eq('menu_item_id', menuItemId)
     if (error) return setError(error.message)
     if (itemId === menuItemId) setItemId('')
-    setMessage(`Deleted recipe for ${name}`)
+    setMessage(t("Deleted recipe for {name}", { name }))
     setError('')
     load()
   }
@@ -99,10 +104,12 @@ export default function RecipeEditor({ me, tenant }) {
 
   const update = (index, changes) => setRows(rows.map((r, k) => (k === index ? { ...r, ...changes } : r)))
 
+  if (!ready) return <PageSkeleton variant="form" />
+
   return (
     <div className="bg-surface-container-lowest rounded-xl shadow-sm p-space-lg flex flex-col gap-space-md">
       <div>
-        <h3 className="font-headline-sm text-headline-sm text-on-surface">Recipes</h3>
+        <h3 className="font-headline-sm text-headline-sm text-on-surface">{t("Recipes")}</h3>
         <p className="font-body-sm text-body-sm text-on-surface-variant">
           Set what each dish uses. When a bill is saved, this amount is taken out of stock.
         </p>
@@ -115,14 +122,14 @@ export default function RecipeEditor({ me, tenant }) {
               <div className="flex flex-col min-w-0">
                 <span className="font-headline-sm text-headline-sm text-on-surface">{r.name}</span>
                 <span className="font-body-sm text-body-sm text-on-surface-variant">
-                  {r.lines.map((l) => `${Number(l.qty)} ${l.unit} ${ingById[l.ingredient_id]?.name ?? 'removed ingredient'}`).join(' · ')}
+                  {r.lines.map((l) => `${Number(l.qty)} ${l.unit} ${ingById[l.ingredient_id]?.name ?? t("removed ingredient")}`).join(' · ')}
                 </span>
               </div>
               {canEdit && (
                 <div className="flex gap-space-sm">
                   <button onClick={() => setItemId(r.id)}
                     className="px-space-md py-1.5 rounded-lg bg-surface-container text-on-surface font-label-sm text-label-sm hover:bg-surface-container-high">
-                    Edit
+                    {t("Edit")}
                   </button>
                   <button onClick={() => run(`del-${r.id}`, () => deleteRecipe(r.id, r.name))} disabled={!!pending}
                     className="inline-flex items-center gap-1 px-space-md py-1.5 rounded-lg text-error font-label-sm text-label-sm hover:bg-error-container disabled:opacity-50">
@@ -136,26 +143,25 @@ export default function RecipeEditor({ me, tenant }) {
         </div>
       )}
       {message && <p className="text-sm text-success">{message}</p>}
-      {error && <p className="text-sm text-error">{error}</p>}
 
       <select value={itemId} onChange={(e) => setItemId(e.target.value)}
         className="bg-surface-container-low rounded-lg px-space-md py-space-sm font-body-md text-body-md self-start w-full sm:w-64 max-w-full">
-        <option value="">Choose a menu item</option>
+        <option value="">{t("Choose a menu item")}</option>
         {menuItems.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
       </select>
 
       {itemId && (
         <>
-          {rows.length === 0 && <p className="text-sm text-on-surface-variant">No ingredients yet for this dish. Dishes without a recipe don&apos;t use stock.</p>}
+          {rows.length === 0 && <p className="text-sm text-on-surface-variant">{t("No ingredients yet for this dish. Dishes without a recipe don't use stock.")}</p>}
           {rows.map((row, index) => (
             <div key={index} className="flex flex-wrap items-center gap-space-sm">
               <select disabled={!canEdit} value={row.ingredient_id}
                 onChange={(e) => update(index, { ingredient_id: e.target.value, unit: ingById[e.target.value]?.unit ?? '' })}
                 className="bg-surface-container-low rounded-lg px-space-sm py-space-xs font-body-md text-body-md w-full sm:w-48">
-                <option value="">Ingredient</option>
+                <option value="">{t("Ingredient")}</option>
                 {ingredients.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
               </select>
-              <input disabled={!canEdit} type="number" min="0" step="0.001" placeholder="Amount" value={row.qty}
+              <input disabled={!canEdit} type="number" min="0" step="0.001" placeholder={t("Amount")} value={row.qty}
                 onChange={(e) => update(index, { qty: e.target.value })}
                 className="bg-surface-container-low rounded-lg px-space-sm py-space-xs w-28 font-body-md text-body-md" />
               <select disabled={!canEdit || !row.ingredient_id} value={row.unit}
@@ -165,7 +171,7 @@ export default function RecipeEditor({ me, tenant }) {
               </select>
               {canEdit && (
                 <button onClick={() => setRows(rows.filter((_, k) => k !== index))}
-                  className="text-error hover:bg-error-container rounded-lg p-1" title="Remove">
+                  className="text-error hover:bg-error-container rounded-lg p-1" title={t("Remove")}>
                   <Icon name="close" className="text-[18px]" />
                 </button>
               )}

@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { navigate } from '../lib/router'
-import { fetchBranding, applyTheme, resetTheme } from '../lib/tenant'
+import { fetchBranding, applyTheme, resetTheme, setTabIcon } from '../lib/tenant'
 import { canManageUsers } from '../lib/permissions'
 import Shell from './Shell'
 import Icon from './Icon'
 import Spinner from './Spinner'
+import { ScreenLoader } from './Skeleton'
 import Login from '../pages/Login'
 import Billing from '../pages/Billing'
 import Orders from '../pages/Orders'
@@ -15,6 +16,7 @@ import Dashboard from '../pages/Dashboard'
 import Menu from '../pages/Menu'
 import Users from '../pages/Users'
 import Settings from '../pages/Settings'
+import { t } from '../lib/i18n'
 
 const PAGES = ['billing', 'orders', 'inventory', 'dashboard', 'menu', 'users', 'settings']
 
@@ -46,6 +48,12 @@ export default function ShopApp({ slug, page }) {
       cancelled = true
     }
   }, [slug])
+
+  // Tab title shows the shop's name, e.g. "Prince Dhaba"
+  useEffect(() => {
+    document.title = branding?.name || 'Super Dhaba App'
+    setTabIcon(branding?.logo_url || '/favicon.svg')
+  }, [branding])
 
   useEffect(() => {
     if (branding?.primary_color) applyTheme(branding.primary_color)
@@ -82,13 +90,13 @@ export default function ShopApp({ slug, page }) {
     }
   }, [session, profile, slug])
 
-  if (loading || branding === undefined) return <Message title="Loading..." />
+  if (loading || branding === undefined) return <ScreenLoader label={t("Opening shop...")} />
 
   if (branding === null) {
     return (
       <Message
-        title="No shop found"
-        action={<button onClick={() => navigate('/')} className="px-4 py-2 rounded-lg bg-primary text-on-primary">Try another name</button>}
+        title={t("No shop found")}
+        action={<button onClick={() => navigate('/')} className="px-4 py-2 rounded-lg bg-primary text-on-primary">{t("Try another name")}</button>}
       >
         There is no shop called "{slug}". Check the name you were given.
       </Message>
@@ -97,38 +105,38 @@ export default function ShopApp({ slug, page }) {
 
   const isPlatformOwner = !!profile?.is_platform_admin
   if (!branding.is_active && !isPlatformOwner) {
-    return <Message title={branding.name}>This shop is currently suspended. Please contact DhabaPOS support.</Message>
+    return <Message title={branding.name}>{t("This shop is currently suspended. Please contact DhabaPOS support.")}</Message>
   }
 
   if (!session) return <Login branding={branding} />
 
   if (!profile) {
     return (
-      <Message title="Account not set up" action={<button onClick={signOut} disabled={signingOut} className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border disabled:opacity-60">{signingOut && <Spinner />}Sign out</button>}>
+      <Message title={t("Account not set up")} action={<button onClick={signOut} disabled={signingOut} className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border disabled:opacity-60">{signingOut && <Spinner />}Sign out</button>}>
         Your login works, but no staff profile is attached to it yet. Ask the shop Admin to add you.
       </Message>
     )
   }
   if (!profile.is_active) {
     return (
-      <Message title="Account not active" action={<button onClick={signOut} disabled={signingOut} className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border disabled:opacity-60">{signingOut && <Spinner />}Sign out</button>}>
-        This account has been deactivated. Ask the shop Admin to activate it.
+      <Message title={t("Account not active")} action={<button onClick={signOut} disabled={signingOut} className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border disabled:opacity-60">{signingOut && <Spinner />}Sign out</button>}>
+        {t("This account has been deactivated. Ask the shop Admin to activate it.")}
       </Message>
     )
   }
-  if (shopState === 'loading' || shopState === 'idle') return <Message title="Loading..." />
+  if (shopState === 'loading' || shopState === 'idle') return <ScreenLoader label={t("Loading your shop...")} />
   if (shopState === 'denied') {
     return (
       <Message
-        title="You don't belong to this shop"
+        title={t("You don't belong to this shop")}
         action={
           <div className="flex gap-3">
             <button onClick={signOut} disabled={signingOut} className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border disabled:opacity-60">{signingOut && <Spinner />}Sign out</button>
-            <button onClick={() => navigate('/')} className="px-4 py-2 rounded-lg bg-primary text-on-primary">Go to another shop</button>
+            <button onClick={() => navigate('/')} className="px-4 py-2 rounded-lg bg-primary text-on-primary">{t("Go to another shop")}</button>
           </div>
         }
       >
-        Your account is registered to a different shop. Sign in to the shop you were given.
+        {t("Your account is registered to a different shop. Sign in to the shop you were given.")}
       </Message>
     )
   }
@@ -136,14 +144,14 @@ export default function ShopApp({ slug, page }) {
   // The platform owner acts as Admin inside every shop
   const me = { ...profile, role: isPlatformOwner ? 'admin' : profile.role }
   const tabs = [
-    { id: 'billing', label: 'New Bill' },
-    { id: 'orders', label: 'Orders' },
-    { id: 'inventory', label: 'Inventory' },
-    { id: 'dashboard', label: 'Dashboard' },
-    { id: 'menu', label: 'Menu' },
-    ...(canManageUsers(me.role) ? [{ id: 'users', label: 'Users' }, { id: 'settings', label: 'Settings' }] : []),
+    { id: 'billing', label: t("New Bill") },
+    { id: 'orders', label: t("Orders") },
+    { id: 'inventory', label: t("Inventory") },
+    { id: 'dashboard', label: t("Dashboard") },
+    { id: 'menu', label: t("Menu") },
+    ...(canManageUsers(me.role) ? [{ id: 'users', label: t("Users") }, { id: 'settings', label: t("Settings") }] : []),
   ]
-  const tabIds = tabs.map((t) => t.id)
+  const tabIds = tabs.map((tab) => tab.id)
   const active = PAGES.includes(page) && tabIds.includes(page) ? page : 'billing'
   const go = (id) => navigate(`/${slug}/${id}`)
 

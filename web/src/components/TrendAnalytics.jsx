@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { rupees, rupeesShort } from '../lib/format'
+import { t, dateLocale } from '../lib/i18n'
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const HOURS = Array.from({ length: 16 }, (_, k) => k + 8) // 8 AM to 11 PM
@@ -67,17 +68,17 @@ export default function TrendAnalytics({ orders, menuNames }) {
   return (
     <section className="flex flex-col gap-space-lg">
       <div>
-        <h2 className="font-headline-sm text-headline-sm text-on-surface">Analytics</h2>
+        <h2 className="font-headline-sm text-headline-sm text-on-surface">{t("Analytics")}</h2>
         <p className="font-body-sm text-body-sm text-on-surface-variant">Last 30 days • {rupees(total)} total sales</p>
       </div>
 
       {/* Sales trend */}
       <div className={card}>
         <div className="mb-space-md">
-          <h3 className="font-headline-sm text-headline-sm text-on-surface">Daily sales trend</h3>
+          <h3 className="font-headline-sm text-headline-sm text-on-surface">{t("Daily sales trend")}</h3>
           <p className="font-body-sm text-body-sm text-on-surface-variant">
-            {best && <>Best day <strong className="text-tertiary-container">{best.date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</strong> ({rupeesShort(best.revenue)}). </>}
-            {worst && best !== worst && <>Slowest day <strong className="text-error">{worst.date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</strong> ({rupeesShort(worst.revenue)}).</>}
+            {best && <>{t("Best day")} <strong className="text-tertiary-container">{best.date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</strong> ({rupeesShort(best.revenue)}). </>}
+            {worst && best !== worst && <>{t("Slowest day")} <strong className="text-error">{worst.date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</strong> ({rupeesShort(worst.revenue)}).</>}
           </p>
         </div>
         <div className="flex items-end gap-[3px] h-48">
@@ -89,7 +90,7 @@ export default function TrendAnalytics({ orders, menuNames }) {
               <div
                 key={d.key}
                 className="flex-1 h-full flex flex-col justify-end"
-                title={`${d.date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} • ${rupees(d.revenue)} • ${d.bills} bills`}
+                title={t("{date} • {amt} • {n} bills", { date: d.date.toLocaleDateString(dateLocale(), { day: 'numeric', month: 'short' }), amt: rupees(d.revenue), n: d.bills })}
               >
                 <div className={`w-full rounded-t ${tone}`} style={{ height: `${(d.revenue / maxRevenue) * 100}%`, minHeight: d.revenue > 0 ? '2px' : '0' }} />
               </div>
@@ -104,16 +105,16 @@ export default function TrendAnalytics({ orders, menuNames }) {
           ))}
         </div>
         <div className="flex flex-wrap gap-space-md mt-space-sm font-label-sm text-label-sm text-on-surface-variant">
-          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-tertiary-container" /> Best day</span>
-          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-error" /> Slowest day</span>
+          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-tertiary-container" /> {t("Best day")}</span>
+          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-error" /> {t("Slowest day")}</span>
         </div>
       </div>
 
       {/* Busiest days and hours */}
       <div className={card}>
         <div className="mb-space-md">
-          <h3 className="font-headline-sm text-headline-sm text-on-surface">Busiest days and hours</h3>
-          <p className="font-body-sm text-body-sm text-on-surface-variant">Number of bills by weekday and hour. Darker means busier. Plan staff and stock around these.</p>
+          <h3 className="font-headline-sm text-headline-sm text-on-surface">{t("Busiest days and hours")}</h3>
+          <p className="font-body-sm text-body-sm text-on-surface-variant">{t("Number of bills by weekday and hour. Darker means busier. Plan staff and stock around these.")}</p>
         </div>
         <div className="overflow-x-auto">
           <div className="min-w-[640px]">
@@ -125,11 +126,11 @@ export default function TrendAnalytics({ orders, menuNames }) {
             </div>
             {grid.map((row, day) => (
               <div key={day} className="flex gap-[3px] mb-[3px] items-center">
-                <span className="w-10 shrink-0 font-label-sm text-label-sm text-on-surface-variant">{WEEKDAYS[day]}</span>
+                <span className="w-10 shrink-0 font-label-sm text-label-sm text-on-surface-variant">{t(WEEKDAYS[day])}</span>
                 {row.map((count, h) => (
                   <div
                     key={h}
-                    title={`${WEEKDAYS[day]} ${HOURS[h]}:00 • ${count} bills`}
+                    title={t("{day} {hour}:00 • {n} bills", { day: t(WEEKDAYS[day]), hour: HOURS[h], n: count })}
                     className="flex-1 h-7 rounded bg-primary"
                     style={{ opacity: count === 0 ? 0.06 : 0.2 + 0.8 * (count / maxCell) }}
                   />
@@ -142,9 +143,9 @@ export default function TrendAnalytics({ orders, menuNames }) {
 
       {/* Slow sellers */}
       <div className={card}>
-        <h3 className="font-headline-sm text-headline-sm text-on-surface mb-space-md">Slow sellers</h3>
+        <h3 className="font-headline-sm text-headline-sm text-on-surface mb-space-md">{t("Slow sellers")}</h3>
         {slow30.length === 0 && slow7.length === 0 && (
-          <p className="text-sm text-success">Every active dish has sold in the last 30 days.</p>
+          <p className="text-sm text-success">{t("Every active dish has sold in the last 30 days.")}</p>
         )}
         {slow30.length > 0 && (
           <div className="mb-space-md">
@@ -158,7 +159,7 @@ export default function TrendAnalytics({ orders, menuNames }) {
             <p className="font-body-sm text-body-sm text-on-surface">{slow7.join(', ')}</p>
           </div>
         )}
-        <p className="font-body-sm text-body-sm text-on-surface-variant mt-space-md">Consider hiding these from the menu in the Menu tab if they are no longer made.</p>
+        <p className="font-body-sm text-body-sm text-on-surface-variant mt-space-md">{t("Consider hiding these from the menu in the Menu tab if they are no longer made.")}</p>
       </div>
     </section>
   )

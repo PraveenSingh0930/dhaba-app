@@ -5,6 +5,9 @@ import Spinner from '../components/Spinner'
 import RecipeEditor from '../components/RecipeEditor'
 import { canManageMenu } from '../lib/permissions'
 import { downloadCsv, qty as fmtQty } from '../lib/format'
+import { InventorySkeleton } from '../components/Skeleton'
+import { useToastError } from '../lib/toast'
+import { t } from '../lib/i18n'
 
 const FILTERS = [
   { id: 'all', label: 'All Items' },
@@ -43,9 +46,11 @@ export default function Inventory({ me, tenant }) {
   const [adding, setAdding] = useState(false)
   const [adjusting, setAdjusting] = useState(null) // { item, type }
   const [message, setMessage] = useState('')
-  const [error, setError] = useState('')
+  const [, setError] = useToastError()
   const [deletingId, setDeletingId] = useState(null)
   const canEdit = canManageMenu(me.role)
+
+  const [ready, setReady] = useState(false)
 
   async function load() {
     const { data, error } = await supabase
@@ -58,19 +63,19 @@ export default function Inventory({ me, tenant }) {
   }
 
   useEffect(() => {
-    load()
+    load().finally(() => setReady(true))
   }, [])
 
   async function removeIngredient(i) {
     const ok = window.confirm(
-      `Delete "${i.name}"?\n\nThis removes it from all recipes and deletes its stock history. This cannot be undone.`,
+      t("Delete \"{name}\"? This removes it from all recipes and deletes its stock history. This cannot be undone.", { name: i.name }),
     )
     if (!ok) return
     setDeletingId(i.id)
     const { error } = await supabase.rpc('delete_ingredient', { p_ingredient_id: i.id })
     setDeletingId(null)
     if (error) return setError(error.message)
-    setMessage(`Deleted ${i.name}`)
+    setMessage(t("Deleted {name}", { name: i.name }))
     setError('')
     load()
   }
@@ -97,30 +102,31 @@ export default function Inventory({ me, tenant }) {
 
   function exportSheet() {
     downloadCsv(`inventory-${new Date().toISOString().slice(0, 10)}.csv`, [
-      ['Item', 'Unit', 'Current stock', 'Alert level', 'Status'],
+      [t("Item"), t("Unit"), t("Current stock"), t("Alert level"), t("Status")],
       ...items.map((i) => [i.name, i.unit, i.current_qty, i.low_threshold, statusOf(i)]),
     ])
   }
 
   const pill = {
-    negative: { cls: 'bg-error-container text-error', label: 'Negative Stock', dot: true },
+    negative: { cls: 'bg-error-container text-error', label: t("Negative Stock"), dot: true },
     low: { cls: 'bg-primary-fixed text-primary', label: null },
-    in: { cls: 'bg-tertiary-fixed/40 text-tertiary', label: 'In Stock' },
-    inactive: { cls: 'bg-surface-container text-secondary', label: 'Inactive' },
+    in: { cls: 'bg-tertiary-fixed/40 text-tertiary', label: t("In Stock") },
+    inactive: { cls: 'bg-surface-container text-secondary', label: t("Inactive") },
   }
+
+  if (!ready) return <InventorySkeleton canEdit={canEdit} />
 
   return (
     <section className="flex flex-col gap-space-lg">
       {message && <p className="text-sm text-success">{message}</p>}
-      {error && <p className="text-sm text-error">{error}</p>}
 
       {/* Summary */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-space-md">
         <div className="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex items-center justify-between">
           <div className="flex flex-col">
-            <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Total Items</span>
+            <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">{t("Total Items")}</span>
             <span className="font-numeric-pos-lg text-numeric-pos-lg text-on-surface leading-none mt-space-xs">{counts.all}</span>
-            <span className="font-body-sm text-body-sm text-secondary mt-1">Active ingredients</span>
+            <span className="font-body-sm text-body-sm text-secondary mt-1">{t("Active ingredients")}</span>
           </div>
           <div className="w-12 h-12 rounded-xl bg-surface-container flex items-center justify-center text-secondary">
             <Icon name="inventory_2" className="text-[24px]" />
@@ -128,9 +134,9 @@ export default function Inventory({ me, tenant }) {
         </div>
         <div className="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex items-center justify-between">
           <div className="flex flex-col">
-            <span className="font-label-sm text-label-sm text-tertiary uppercase tracking-wider font-bold">In Stock</span>
+            <span className="font-label-sm text-label-sm text-tertiary uppercase tracking-wider font-bold">{t("In Stock")}</span>
             <span className="font-numeric-pos-lg text-numeric-pos-lg text-tertiary leading-none mt-space-xs">{counts.in}</span>
-            <span className="font-body-sm text-body-sm text-tertiary mt-1">Above alert level</span>
+            <span className="font-body-sm text-body-sm text-tertiary mt-1">{t("Above alert level")}</span>
           </div>
           <div className="w-12 h-12 rounded-xl bg-tertiary-fixed/30 flex items-center justify-center text-tertiary">
             <Icon name="check_circle" className="text-[24px]" />
@@ -138,9 +144,9 @@ export default function Inventory({ me, tenant }) {
         </div>
         <div className="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex items-center justify-between">
           <div className="flex flex-col">
-            <span className="font-label-sm text-label-sm text-primary uppercase tracking-wider font-bold">Low Stock</span>
+            <span className="font-label-sm text-label-sm text-primary uppercase tracking-wider font-bold">{t("Low Stock")}</span>
             <span className="font-numeric-pos-lg text-numeric-pos-lg text-primary leading-none mt-space-xs">{counts.low}</span>
-            <span className="font-body-sm text-body-sm text-primary mt-1">Refill soon</span>
+            <span className="font-body-sm text-body-sm text-primary mt-1">{t("Refill soon")}</span>
           </div>
           <div className="w-12 h-12 rounded-xl bg-primary-fixed flex items-center justify-center text-primary">
             <Icon name="warning" className="text-[24px]" />
@@ -148,9 +154,9 @@ export default function Inventory({ me, tenant }) {
         </div>
         <div className="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex items-center justify-between">
           <div className="flex flex-col">
-            <span className="font-label-sm text-label-sm text-error uppercase tracking-wider font-bold">Negative Stock</span>
+            <span className="font-label-sm text-label-sm text-error uppercase tracking-wider font-bold">{t("Negative Stock")}</span>
             <span className="font-numeric-pos-lg text-numeric-pos-lg text-error leading-none mt-space-xs">{counts.negative}</span>
-            <span className="font-body-sm text-body-sm text-error mt-1">Needs a count</span>
+            <span className="font-body-sm text-body-sm text-error mt-1">{t("Needs a count")}</span>
           </div>
           <div className="w-12 h-12 rounded-xl bg-error-container flex items-center justify-center text-error">
             <Icon name="crisis_alert" className="text-[24px]" />
@@ -166,7 +172,7 @@ export default function Inventory({ me, tenant }) {
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search chicken, paneer, rice..."
+              placeholder={t("Search chicken, paneer, rice...")}
               className="bg-transparent text-on-surface font-body-md text-body-md w-full focus:outline-none placeholder:text-on-surface-variant/70"
             />
           </div>
@@ -187,7 +193,7 @@ export default function Inventory({ me, tenant }) {
                         : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container'
                   }`}
                 >
-                  {f.label} ({n})
+                  {t(f.label)} ({n})
                 </button>
               )
             })}
@@ -196,12 +202,12 @@ export default function Inventory({ me, tenant }) {
         <div className="flex items-center gap-space-sm w-full lg:w-auto justify-end">
           <button onClick={exportSheet} className="flex items-center gap-space-xs bg-surface-container text-on-surface font-label-lg text-label-lg px-space-md py-2.5 rounded-lg hover:bg-surface-container-high transition-all">
             <Icon name="download" className="text-[20px]" />
-            <span>Export Sheet</span>
+            <span>{t("Export Sheet")}</span>
           </button>
           {canEdit && (
             <button onClick={() => setAdding(true)} className="flex items-center gap-space-xs bg-primary text-on-primary font-label-lg text-label-lg px-space-lg py-2.5 rounded-lg shadow-md hover:bg-primary-container transition-transform active:scale-95">
               <Icon name="add_circle" className="text-[20px]" />
-              <span>Add New Item</span>
+              <span>{t("Add New Item")}</span>
             </button>
           )}
         </div>
@@ -213,11 +219,11 @@ export default function Inventory({ me, tenant }) {
           <table className="w-full text-left">
             <thead>
               <tr className="bg-surface-container-low font-label-md text-label-md text-on-surface-variant uppercase tracking-wider">
-                <th className="py-space-md px-space-lg">Item</th>
-                <th className="py-space-md px-space-md">Current balance</th>
-                <th className="py-space-md px-space-md">Alert level</th>
-                <th className="py-space-md px-space-md">Status</th>
-                {canEdit && <th className="py-space-md px-space-lg text-right">Quick restock</th>}
+                <th className="py-space-md px-space-lg">{t("Item")}</th>
+                <th className="py-space-md px-space-md">{t("Current balance")}</th>
+                <th className="py-space-md px-space-md">{t("Alert level")}</th>
+                <th className="py-space-md px-space-md">{t("Status")}</th>
+                {canEdit && <th className="py-space-md px-space-lg text-right">{t("Quick restock")}</th>}
               </tr>
             </thead>
             <tbody className="font-body-md text-body-md">
@@ -250,7 +256,7 @@ export default function Inventory({ me, tenant }) {
                     <td className="py-space-md px-space-md">
                       <span className={`inline-flex items-center gap-1 px-space-sm py-0.5 rounded-full font-label-sm text-label-sm font-bold ${p.cls}`}>
                         {p.dot && <span className="w-1.5 h-1.5 rounded-full bg-error" />}
-                        {s === 'low' ? `Low Stock (${fmtQty(i.current_qty)} ${i.unit} left)` : p.label}
+                        {s === 'low' ? t("Low Stock ({qty} {unit} left)", { qty: fmtQty(i.current_qty), unit: i.unit }) : t(p.label)}
                       </span>
                     </td>
                     {canEdit && (
@@ -261,13 +267,13 @@ export default function Inventory({ me, tenant }) {
                               onClick={() => setAdjusting({ item: i, type: 'purchase' })}
                               className="bg-primary text-on-primary font-label-sm text-label-sm px-space-md py-1.5 rounded-lg shadow-sm hover:bg-primary-container"
                             >
-                              Receive Stock
+                              {t("Receive Stock")}
                             </button>
                           )}
                           <button
                             onClick={() => removeIngredient(i)}
                             disabled={deletingId !== null}
-                            title="Delete ingredient"
+                            title={t("Delete ingredient")}
                             className="w-8 h-8 rounded-lg flex items-center justify-center text-error hover:bg-error-container disabled:opacity-50"
                           >
                             {deletingId === i.id ? <Spinner /> : <Icon name="delete" className="text-[18px]" />}
@@ -279,7 +285,7 @@ export default function Inventory({ me, tenant }) {
                 )
               })}
               {shown.length === 0 && (
-                <tr><td className="px-space-lg py-space-md text-on-surface-variant" colSpan={canEdit ? 5 : 4}>No items match.</td></tr>
+                <tr><td className="px-space-lg py-space-md text-on-surface-variant" colSpan={canEdit ? 5 : 4}>{t("No items match.")}</td></tr>
               )}
             </tbody>
           </table>
@@ -351,13 +357,13 @@ function AddItemModal({ onClose, onSaved, tenantId }) {
   const [unit, setUnit] = useState('kg')
   const [initial, setInitial] = useState('')
   const [alert, setAlert] = useState('')
-  const [error, setError] = useState('')
+  const [, setError] = useToastError()
   const [busy, setBusy] = useState(false)
 
   async function save(e) {
     e.preventDefault()
     setError('')
-    if (!name.trim()) return setError('Enter the item name.')
+    if (!name.trim()) return setError(t("Enter the item name."))
     setBusy(true)
     const { data, error } = await supabase
       .from('ingredients')
@@ -366,7 +372,7 @@ function AddItemModal({ onClose, onSaved, tenantId }) {
       .single()
     if (error) {
       setBusy(false)
-      return setError(error.message.includes('duplicate') ? 'An item with this name already exists.' : error.message)
+      return setError(error.message.includes('duplicate') ? t("An item with this name already exists.") : error.message)
     }
     if (Number(initial) > 0) {
       const { error: stockError } = await supabase.from('stock_movements').insert({
@@ -381,29 +387,29 @@ function AddItemModal({ onClose, onSaved, tenantId }) {
       }
     }
     setBusy(false)
-    onSaved(`${name.trim()} added`)
+    onSaved(t("{name} added", { name: name.trim() }))
   }
 
   return (
     <Modal onClose={onClose}>
-      <ModalHeader icon="post_add" title="Add New Inventory Item" subtitle="Add an ingredient or raw material to track." onClose={onClose} />
+      <ModalHeader icon="post_add" title={t("Add New Inventory Item")} subtitle={t("Add an ingredient or raw material to track.")} onClose={onClose} />
       <form onSubmit={save} className="px-space-xl py-space-md flex flex-col gap-space-md">
         <div className="flex flex-col gap-1.5">
           <label className="font-label-lg text-label-lg text-on-surface flex items-center justify-between">
-            <span>Item name</span>
-            <span className="text-primary text-[11px] font-bold uppercase tracking-wider">Required</span>
+            <span>{t("Item name")}</span>
+            <span className="text-primary text-[11px] font-bold uppercase tracking-wider">{t("Required")}</span>
           </label>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Paneer or Chicken Curry Cut"
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("e.g. Paneer or Chicken Curry Cut")}
             className="w-full bg-surface-container-low rounded-lg px-space-md py-3 text-on-surface font-body-lg text-body-lg focus:bg-surface-container focus:outline-none" />
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <label className="font-label-lg text-label-lg text-on-surface">Measurement unit</label>
+          <label className="font-label-lg text-label-lg text-on-surface">{t("Measurement unit")}</label>
           <div className="grid grid-cols-5 gap-space-xs">
             {ITEM_UNITS.map((u) => (
               <button key={u.code} type="button" onClick={() => setUnit(u.code)}
                 className={`py-2.5 rounded-lg font-label-lg text-label-lg transition-all ${unit === u.code ? 'bg-primary text-on-primary' : 'bg-surface-container-low text-on-surface hover:bg-surface-container'}`}>
-                {u.label}
+                {t(u.label)}
               </button>
             ))}
           </div>
@@ -414,23 +420,22 @@ function AddItemModal({ onClose, onSaved, tenantId }) {
             <label className="font-label-lg text-label-lg text-on-surface">Initial stock ({unit})</label>
             <input type="number" min="0" step="0.001" value={initial} onChange={(e) => setInitial(e.target.value)} placeholder="0"
               className="w-full bg-surface-container-low rounded-lg px-space-md py-3 text-on-surface font-numeric-pos-md text-numeric-pos-md focus:bg-surface-container focus:outline-none" />
-            <span className="font-body-sm text-body-sm text-on-surface-variant">Opening balance you have in the dhaba</span>
+            <span className="font-body-sm text-body-sm text-on-surface-variant">{t("Opening balance you have in the dhaba")}</span>
           </div>
           <div className="flex flex-col gap-1.5">
             <label className="font-label-lg text-label-lg text-on-surface">Low stock alert at ({unit})</label>
             <input type="number" min="0" step="0.001" value={alert} onChange={(e) => setAlert(e.target.value)} placeholder="0"
               className="w-full bg-surface-container-low rounded-lg px-space-md py-3 text-on-surface font-numeric-pos-md text-numeric-pos-md focus:bg-surface-container focus:outline-none text-primary" />
-            <span className="font-body-sm text-body-sm text-primary">You get a low-stock alert below this</span>
+            <span className="font-body-sm text-body-sm text-primary">{t("You get a low-stock alert below this")}</span>
           </div>
         </div>
 
-        {error && <p className="text-sm text-error">{error}</p>}
 
         <div className="flex justify-end gap-space-sm pt-space-sm pb-space-md">
-          <button type="button" onClick={onClose} className="px-space-md py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container font-label-lg text-label-lg">Cancel</button>
+          <button type="button" onClick={onClose} className="px-space-md py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container font-label-lg text-label-lg">{t("Cancel")}</button>
           <button type="submit" disabled={busy} className="inline-flex items-center gap-2 px-space-lg py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg shadow-md hover:bg-primary-container disabled:opacity-60">
             {busy && <Spinner />}
-            {busy ? 'Saving...' : 'Save item'}
+            {busy ? t("Saving...") : t("Save item")}
           </button>
         </div>
       </form>
@@ -442,7 +447,7 @@ function AdjustModal({ item, initialType, onClose, onSaved, tenantId }) {
   const [type, setType] = useState(initialType)
   const [amount, setAmount] = useState('')
   const [reason, setReason] = useState('')
-  const [error, setError] = useState('')
+  const [, setError] = useToastError()
   const [busy, setBusy] = useState(false)
 
   const current = Number(item.current_qty)
@@ -453,10 +458,10 @@ function AdjustModal({ item, initialType, onClose, onSaved, tenantId }) {
   async function save(e) {
     e.preventDefault()
     setError('')
-    if (type !== 'adjustment' && !(value > 0)) return setError('Enter a quantity above zero.')
-    if (delta === 0) return setError('Nothing to change.')
-    if (type !== 'purchase' && !reason.trim()) return setError('Enter a reason.')
-    if (next < 0) return setError(`Not enough stock. Only ${fmtQty(current)} ${item.unit} left.`)
+    if (type !== 'adjustment' && !(value > 0)) return setError(t("Enter a quantity above zero."))
+    if (delta === 0) return setError(t("Nothing to change."))
+    if (type !== 'purchase' && !reason.trim()) return setError(t("Enter a reason."))
+    if (next < 0) return setError(t("Not enough stock. Only {qty} {unit} left.", { qty: fmtQty(current), unit: item.unit }))
     setBusy(true)
     const { error } = await supabase.from('stock_movements').insert({
       tenant_id: tenantId,
@@ -472,16 +477,16 @@ function AdjustModal({ item, initialType, onClose, onSaved, tenantId }) {
 
   return (
     <Modal onClose={onClose}>
-      <ModalHeader icon="inventory_2" title={`Update Stock: ${item.name}`} subtitle={`Current: ${fmtQty(current)} ${item.unit}`} onClose={onClose} />
+      <ModalHeader icon="inventory_2" title={t("Update Stock: {name}", { name: item.name })} subtitle={t("Current: {qty} {unit}", { qty: fmtQty(current), unit: item.unit })} onClose={onClose} />
       <form onSubmit={save} className="px-space-xl py-space-md flex flex-col gap-space-md">
         <div className="flex flex-col gap-1.5">
-          <label className="font-label-lg text-label-lg text-on-surface">Action</label>
+          <label className="font-label-lg text-label-lg text-on-surface">{t("Action")}</label>
           <div className="grid grid-cols-3 gap-space-xs">
             {MOVE_TYPES.map((m) => (
               <button key={m.id} type="button" onClick={() => { setType(m.id); setAmount('') }}
                 className={`flex items-center justify-center gap-1 py-2.5 rounded-lg font-label-md text-label-md transition-all ${type === m.id ? 'bg-primary text-on-primary' : 'bg-surface-container-low text-on-surface hover:bg-surface-container'}`}>
                 <Icon name={m.icon} className="text-[18px]" />
-                {m.label}
+                {t(m.label)}
               </button>
             ))}
           </div>
@@ -489,7 +494,7 @@ function AdjustModal({ item, initialType, onClose, onSaved, tenantId }) {
 
         <div className="flex flex-col gap-1.5">
           <label className="font-label-lg text-label-lg text-on-surface">
-            {type === 'adjustment' ? `Counted quantity (${item.unit})` : `Quantity to ${type === 'purchase' ? 'add' : 'remove'} (${item.unit})`}
+            {type === 'adjustment' ? t("Counted quantity ({unit})", { unit: item.unit }) : t(type === 'purchase' ? "Quantity to add ({unit})" : "Quantity to remove ({unit})", { unit: item.unit })}
           </label>
           <input type="number" min="0" step="0.001" value={amount} onChange={(e) => setAmount(e.target.value)}
             className="w-full bg-surface-container-low rounded-lg px-space-md py-3 text-on-surface font-numeric-pos-md text-numeric-pos-md focus:bg-surface-container focus:outline-none" />
@@ -505,25 +510,24 @@ function AdjustModal({ item, initialType, onClose, onSaved, tenantId }) {
 
         <div className="flex flex-col gap-1.5">
           <label className="font-label-lg text-label-lg text-on-surface">
-            {type === 'purchase' ? 'Supplier or reference (optional)' : 'Reason (required)'}
+            {type === 'purchase' ? t("Supplier or reference (optional)") : t("Reason (required)")}
           </label>
           <input value={reason} onChange={(e) => setReason(e.target.value)}
             className="w-full bg-surface-container-low rounded-lg px-space-md py-3 text-on-surface font-body-lg text-body-lg focus:bg-surface-container focus:outline-none" />
         </div>
 
         <div className="bg-surface-container-low p-space-md rounded-xl grid grid-cols-3 gap-space-sm text-center">
-          <div><div className="font-label-sm text-label-sm text-secondary uppercase">Current</div><div className="font-numeric-pos-md text-numeric-pos-md text-on-surface">{fmtQty(current)} {item.unit}</div></div>
-          <div><div className="font-label-sm text-label-sm text-secondary uppercase">Change</div><div className={`font-numeric-pos-md text-numeric-pos-md ${delta < 0 ? 'text-error' : 'text-tertiary'}`}>{delta > 0 ? '+' : ''}{fmtQty(delta)} {item.unit}</div></div>
-          <div><div className="font-label-sm text-label-sm text-secondary uppercase">New balance</div><div className={`font-numeric-pos-md text-numeric-pos-md ${next < 0 ? 'text-error' : 'text-on-surface'}`}>{fmtQty(next)} {item.unit}</div></div>
+          <div><div className="font-label-sm text-label-sm text-secondary uppercase">{t("Current")}</div><div className="font-numeric-pos-md text-numeric-pos-md text-on-surface">{fmtQty(current)} {item.unit}</div></div>
+          <div><div className="font-label-sm text-label-sm text-secondary uppercase">{t("Change")}</div><div className={`font-numeric-pos-md text-numeric-pos-md ${delta < 0 ? 'text-error' : 'text-tertiary'}`}>{delta > 0 ? '+' : ''}{fmtQty(delta)} {item.unit}</div></div>
+          <div><div className="font-label-sm text-label-sm text-secondary uppercase">{t("New balance")}</div><div className={`font-numeric-pos-md text-numeric-pos-md ${next < 0 ? 'text-error' : 'text-on-surface'}`}>{fmtQty(next)} {item.unit}</div></div>
         </div>
 
-        {error && <p className="text-sm text-error">{error}</p>}
 
         <div className="flex justify-end gap-space-sm pt-space-sm pb-space-md">
-          <button type="button" onClick={onClose} className="px-space-md py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container font-label-lg text-label-lg">Cancel</button>
+          <button type="button" onClick={onClose} className="px-space-md py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container font-label-lg text-label-lg">{t("Cancel")}</button>
           <button type="submit" disabled={busy} className="inline-flex items-center gap-2 px-space-lg py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg shadow-md hover:bg-primary-container disabled:opacity-60">
             {busy && <Spinner />}
-            {busy ? 'Saving...' : 'Save stock update'}
+            {busy ? t("Saving...") : t("Save stock update")}
           </button>
         </div>
       </form>

@@ -5,6 +5,9 @@ import Spinner from '../components/Spinner'
 import Receipt from '../components/Receipt'
 import { canManageMenu } from '../lib/permissions'
 import { rupees, rupeesShort, dateTime, localDate, startOfLocalDay, endOfLocalDay, qty as fmtQty } from '../lib/format'
+import { OrdersSkeleton } from '../components/Skeleton'
+import { useToastError } from '../lib/toast'
+import { t } from '../lib/i18n'
 
 const PAY = {
   upi: { label: 'UPI / QR', icon: 'qr_code_2' },
@@ -25,7 +28,7 @@ function bounds(range) {
   return { from: today, to: today }
 }
 
-const typeText = (o) => (o.order_type === 'dine_in' ? `Dine-in ${o.table_label ?? ''}`.trim() : 'Takeaway')
+const typeText = (o) => (o.order_type === 'dine_in' ? `${t("Dine-in")} ${o.table_label ?? ''}`.trim() : 'Takeaway')
 
 export default function Orders({ me, tenant }) {
   const [range, setRange] = useState('today')
@@ -35,12 +38,14 @@ export default function Orders({ me, tenant }) {
   const [selectedId, setSelectedId] = useState(null)
   const [usage, setUsage] = useState([])
   const [reason, setReason] = useState('')
-  const [error, setError] = useState('')
+  const [, setError] = useToastError()
   const [message, setMessage] = useState('')
   const [loading, setLoading] = useState(false)
   const [cancelling, setCancelling] = useState(false)
 
   const canCancel = me.role === 'admin'
+
+  const [ready, setReady] = useState(false)
 
   async function load() {
     setLoading(true)
@@ -48,6 +53,7 @@ export default function Orders({ me, tenant }) {
       await loadBills()
     } finally {
       setLoading(false)
+      setReady(true)
     }
   }
 
@@ -102,16 +108,18 @@ export default function Orders({ me, tenant }) {
   async function cancelBill() {
     setError('')
     setMessage('')
-    if (!reason.trim()) return setError('Enter a reason for cancelling the bill.')
-    if (!window.confirm(`Cancel bill #${selected.bill_no} and put its stock back?`)) return
+    if (!reason.trim()) return setError(t("Enter a reason for cancelling the bill."))
+    if (!window.confirm(t("Cancel bill #{no} and put its stock back?", { no: selected.bill_no }))) return
     setCancelling(true)
     const { error } = await supabase.rpc('cancel_bill', { p_order: selected.id, p_reason: reason.trim() })
     setCancelling(false)
     if (error) return setError(error.message)
     setReason('')
-    setMessage(`Bill #${selected.bill_no} cancelled and stock restored`)
+    setMessage(t("Bill #{no} cancelled and stock restored", { no: selected.bill_no }))
     load()
   }
+
+  if (!ready) return <OrdersSkeleton />
 
   return (
     <section className="flex flex-col gap-space-lg">
@@ -123,7 +131,7 @@ export default function Orders({ me, tenant }) {
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by bill #, table, payment, staff..."
+              placeholder={t("Search by bill #, table, payment, staff...")}
               className="w-full pl-10 pr-space-md py-2.5 bg-surface-container-low text-on-surface font-body-md text-body-md rounded-lg focus:outline-none focus:bg-surface-container-high transition-colors"
             />
           </div>
@@ -135,16 +143,16 @@ export default function Orders({ me, tenant }) {
                 className={`inline-flex items-center gap-1 px-space-md py-1.5 rounded-lg font-label-md text-label-md transition-colors ${range === r.id ? 'bg-surface-container-lowest text-on-surface shadow-sm' : 'text-secondary hover:text-on-surface'}`}
               >
                 {loading && range === r.id && <Spinner />}
-                {r.label}
+                {t(r.label)}
               </button>
             ))}
           </div>
         </div>
         <div className="flex items-center gap-space-xs overflow-x-auto pb-1 lg:pb-0">
           {[
-            { id: 'all', label: 'All Bills', count: rows.length },
-            { id: 'paid', label: 'Paid', count: paidCount },
-            { id: 'cancelled', label: 'Cancelled', count: cancelledCount },
+            { id: 'all', label: t("All Bills"), count: rows.length },
+            { id: 'paid', label: t("Paid"), count: paidCount },
+            { id: 'cancelled', label: t("Cancelled"), count: cancelledCount },
           ].map((f) => (
             <button
               key={f.id}
@@ -158,20 +166,20 @@ export default function Orders({ me, tenant }) {
         </div>
       </div>
 
-      {(error || message) && <p className={`text-sm ${error ? 'text-error' : 'text-success'}`}>{error || message}</p>}
+      {message && <p className="text-sm text-success">{message}</p>}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
         {/* List */}
         <div className="lg:col-span-5 flex flex-col gap-space-sm">
           <div className="flex items-center justify-between px-space-xs py-1">
             <div className="flex items-center gap-space-xs">
-              <span className="font-label-md text-label-md text-secondary uppercase tracking-wider">Bill logs</span>
+              <span className="font-label-md text-label-md text-secondary uppercase tracking-wider">{t("Bill logs")}</span>
               <span className="h-1 w-1 rounded-full bg-secondary" />
               <span className="font-body-sm text-body-sm text-secondary">Showing {shown.length} of {rows.length} records</span>
             </div>
             <div className="flex items-center gap-1 text-primary">
               <Icon name="swap_vert" className="text-[16px]" />
-              <span className="font-label-sm text-label-sm">Sort: Latest</span>
+              <span className="font-label-sm text-label-sm">{t("Sort: Latest")}</span>
             </div>
           </div>
 
@@ -190,11 +198,11 @@ export default function Orders({ me, tenant }) {
                     <div className="flex items-center gap-space-xs">
                       <span className={`font-headline-sm text-headline-sm font-bold ${cancelled ? 'line-through text-secondary' : 'text-on-surface'}`}>#{r.bill_no}</span>
                       <span className="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container font-label-sm text-label-sm">{typeText(r)}</span>
-                      {cancelled && <span className="px-2 py-0.5 rounded-full bg-error-container text-on-error-container font-label-sm text-label-sm">Cancelled</span>}
+                      {cancelled && <span className="px-2 py-0.5 rounded-full bg-error-container text-on-error-container font-label-sm text-label-sm">{t("Cancelled")}</span>}
                     </div>
                     <div className="flex items-center gap-space-xs text-secondary font-body-sm text-body-sm pt-1">
                       <Icon name="person" className="text-[14px]" />
-                      <span>{r.profiles?.full_name || 'Staff'}</span>
+                      <span>{r.profiles?.full_name || t("Staff")}</span>
                       <span>•</span>
                       <span>{new Date(r.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
                     </div>
@@ -203,21 +211,21 @@ export default function Orders({ me, tenant }) {
                     <span className="font-numeric-pos-md text-numeric-pos-md text-on-surface">{rupeesShort(r.grand_total)}</span>
                     <div className="flex items-center gap-1 font-label-sm text-label-sm text-secondary">
                       <Icon name={PAY[r.payment_method].icon} className="text-[13px]" />
-                      <span>{PAY[r.payment_method].label}</span>
+                      <span>{t(PAY[r.payment_method].label)}</span>
                     </div>
                   </div>
                 </div>
                 <div className="mt-space-sm pt-space-xs flex items-center justify-between">
                   <div className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-label-sm text-label-sm ${r.stock_deducted ? 'bg-tertiary-container/10 text-tertiary-container' : 'bg-surface-container-high text-secondary'}`}>
                     <Icon name={r.stock_deducted ? 'inventory_2' : 'help_outline'} className="text-[14px]" />
-                    <span>{r.stock_deducted ? 'Inventory deducted' : 'Stock untracked'}</span>
+                    <span>{r.stock_deducted ? t("Inventory deducted") : t("Stock untracked")}</span>
                   </div>
                   <span className="font-label-sm text-label-sm text-secondary">{r.order_items.length} items</span>
                 </div>
               </button>
             )
           })}
-          {shown.length === 0 && <p className="text-sm text-on-surface-variant px-space-xs">No bills in this range.</p>}
+          {shown.length === 0 && <p className="text-sm text-on-surface-variant px-space-xs">{t("No bills in this range.")}</p>}
         </div>
 
         {/* Detail */}
@@ -234,7 +242,7 @@ export default function Orders({ me, tenant }) {
                       <div className="flex items-center gap-space-xs">
                         <span className="font-headline-lg text-headline-lg text-on-surface">#{selected.bill_no}</span>
                         <span className={`px-2 py-0.5 rounded-full font-label-sm text-label-sm font-bold uppercase tracking-wider ${selected.status === 'cancelled' ? 'bg-error-container text-on-error-container' : 'bg-tertiary-container/15 text-tertiary-container'}`}>
-                          {selected.status === 'cancelled' ? 'Cancelled' : 'Settled'}
+                          {selected.status === 'cancelled' ? t("Cancelled") : t("Settled")}
                         </span>
                       </div>
                       <span className="font-body-sm text-body-sm text-secondary">{tenant.name} • {typeText(selected)}</span>
@@ -245,36 +253,36 @@ export default function Orders({ me, tenant }) {
                     className="flex items-center gap-1.5 px-space-md py-2 rounded-lg bg-primary text-on-primary font-label-md text-label-md hover:bg-primary-container transition-all active:scale-95 shadow-sm"
                   >
                     <Icon name="print" className="text-[18px]" />
-                    <span>Print Receipt</span>
+                    <span>{t("Print Receipt")}</span>
                   </button>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-space-sm bg-surface-container-low p-space-md rounded-lg">
                   <div className="flex flex-col">
-                    <span className="font-label-sm text-label-sm text-secondary uppercase">Order type</span>
+                    <span className="font-label-sm text-label-sm text-secondary uppercase">{t("Order type")}</span>
                     <span className="font-label-lg text-label-lg text-on-surface mt-0.5">{typeText(selected)}</span>
                   </div>
                   <div className="flex flex-col">
-                    <span className="font-label-sm text-label-sm text-secondary uppercase">Time logged</span>
+                    <span className="font-label-sm text-label-sm text-secondary uppercase">{t("Time logged")}</span>
                     <span className="font-label-lg text-label-lg text-on-surface mt-0.5">{dateTime(selected.created_at)}</span>
                   </div>
                   <div className="flex flex-col">
-                    <span className="font-label-sm text-label-sm text-secondary uppercase">Staff</span>
-                    <span className="font-label-lg text-label-lg text-on-surface mt-0.5">{selected.profiles?.full_name || 'Staff'}</span>
+                    <span className="font-label-sm text-label-sm text-secondary uppercase">{t("Staff")}</span>
+                    <span className="font-label-lg text-label-lg text-on-surface mt-0.5">{selected.profiles?.full_name || t("Staff")}</span>
                   </div>
                   <div className="flex flex-col">
-                    <span className="font-label-sm text-label-sm text-secondary uppercase">Kitchen stock</span>
+                    <span className="font-label-sm text-label-sm text-secondary uppercase">{t("Kitchen stock")}</span>
                     <span className={`font-label-lg text-label-lg mt-0.5 flex items-center gap-1 ${selected.stock_deducted ? 'text-tertiary' : 'text-secondary'}`}>
                       <Icon name={selected.stock_deducted ? 'check_circle' : 'help_outline'} className="text-[16px]" />
-                      {selected.stock_deducted ? 'Deducted' : 'Untracked'}
+                      {selected.stock_deducted ? t("Deducted") : t("Untracked")}
                     </span>
                   </div>
                 </div>
 
                 <div className="flex flex-col">
                   <div className="flex items-center justify-between pb-space-xs mb-space-xs text-secondary font-label-sm text-label-sm uppercase tracking-wider">
-                    <span>Items</span>
-                    <span>Amount</span>
+                    <span>{t("Items")}</span>
+                    <span>{t("Amount")}</span>
                   </div>
                   <div className="flex flex-col gap-space-xs">
                     {selected.order_items.map((i, idx) => (
@@ -290,8 +298,8 @@ export default function Orders({ me, tenant }) {
                 </div>
 
                 <div className="flex flex-col gap-space-xs p-space-md rounded-xl bg-surface-container-low">
-                  <span className="font-label-sm text-label-sm text-secondary uppercase">Kitchen stock used</span>
-                  {!selected.stock_deducted && <span className="font-body-sm text-body-sm text-secondary">Stock was not deducted for this bill.</span>}
+                  <span className="font-label-sm text-label-sm text-secondary uppercase">{t("Kitchen stock used")}</span>
+                  {!selected.stock_deducted && <span className="font-body-sm text-body-sm text-secondary">{t("Stock was not deducted for this bill.")}</span>}
                   {selected.stock_deducted && usage.length === 0 && <span className="font-body-sm text-body-sm text-secondary">No recipe stock was used (items have no recipe).</span>}
                   {usage.map((u, idx) => (
                     <div key={idx} className="flex justify-between font-body-md text-body-md text-on-surface">
@@ -304,22 +312,22 @@ export default function Orders({ me, tenant }) {
                 <div className="flex flex-col gap-1.5 p-space-md bg-surface-container-low rounded-xl">
                   {Number(selected.tax_total) > 0 && (
                     <div className="flex justify-between text-secondary font-body-md text-body-md">
-                      <span>Tax</span><span className="text-on-surface">{rupees(selected.tax_total)}</span>
+                      <span>{t("Tax")}</span><span className="text-on-surface">{rupees(selected.tax_total)}</span>
                     </div>
                   )}
                   <div className="flex justify-between text-secondary font-body-md text-body-md">
-                    <span>Subtotal</span><span className="text-on-surface">{rupees(selected.subtotal)}</span>
+                    <span>{t("Subtotal")}</span><span className="text-on-surface">{rupees(selected.subtotal)}</span>
                   </div>
                   <div className="flex justify-between text-secondary font-body-md text-body-md">
-                    <span>Round-off</span><span className="text-on-surface">{rupees(selected.round_off)}</span>
+                    <span>{t("Round-off")}</span><span className="text-on-surface">{rupees(selected.round_off)}</span>
                   </div>
                   <div className="h-px bg-outline-variant/30 my-space-xs" />
                   <div className="flex justify-between items-center pt-1">
                     <div className="flex flex-col">
-                      <span className="font-headline-md text-headline-md text-on-surface font-extrabold">Final Billed Amount</span>
+                      <span className="font-headline-md text-headline-md text-on-surface font-extrabold">{t("Final Billed Amount")}</span>
                       <span className="font-body-sm text-body-sm text-secondary flex items-center gap-1">
                         <Icon name={PAY[selected.payment_method].icon} className="text-[14px]" />
-                        Paid via {PAY[selected.payment_method].label}
+                        {t("Paid via")} {t(PAY[selected.payment_method].label)}
                       </span>
                     </div>
                     <span className="font-numeric-pos-lg text-numeric-pos-lg text-primary">{rupees(selected.grand_total)}</span>
@@ -328,7 +336,7 @@ export default function Orders({ me, tenant }) {
 
                 {selected.status === 'cancelled' && (
                   <div className="p-space-md rounded-xl bg-error-container/40 flex flex-col gap-1">
-                    <span className="font-label-md text-label-md text-on-surface font-bold">Cancelled</span>
+                    <span className="font-label-md text-label-md text-on-surface font-bold">{t("Cancelled")}</span>
                     <span className="font-body-sm text-body-sm text-on-surface-variant">
                       {selected.cancel_reason} {selected.cancelled_at && `• ${dateTime(selected.cancelled_at)}`}
                     </span>
@@ -340,15 +348,15 @@ export default function Orders({ me, tenant }) {
                     <div className="flex items-start gap-space-sm">
                       <Icon name="lock_person" className="text-error text-[22px] mt-0.5" />
                       <div className="flex flex-col">
-                        <span className="font-label-md text-label-md text-on-surface font-bold">Owner override: cancel bill</span>
-                        <span className="font-body-sm text-body-sm text-on-surface-variant">Puts the kitchen stock used by this bill back into inventory.</span>
+                        <span className="font-label-md text-label-md text-on-surface font-bold">{t("Owner override: cancel bill")}</span>
+                        <span className="font-body-sm text-body-sm text-on-surface-variant">{t("Puts the kitchen stock used by this bill back into inventory.")}</span>
                       </div>
                     </div>
                     <div className="flex flex-col sm:flex-row gap-space-sm">
                       <input
                         value={reason}
                         onChange={(e) => setReason(e.target.value)}
-                        placeholder="Reason (required)"
+                        placeholder={t("Reason (required)")}
                         className="flex-1 bg-surface-container-lowest rounded-lg px-space-md py-2 font-body-md text-body-md focus:outline-none"
                       />
                       <button onClick={cancelBill} disabled={cancelling} className="inline-flex items-center justify-center gap-2 px-space-md py-2 rounded-lg bg-error text-on-error font-label-md text-label-md hover:bg-error/90 active:scale-95 transition-all whitespace-nowrap shadow-sm disabled:opacity-60">
@@ -380,7 +388,7 @@ export default function Orders({ me, tenant }) {
               </div>
             </>
           ) : (
-            <div className="bg-surface-container-lowest p-space-lg rounded-xl text-sm text-on-surface-variant">Select a bill to see its details.</div>
+            <div className="bg-surface-container-lowest p-space-lg rounded-xl text-sm text-on-surface-variant">{t("Select a bill to see its details.")}</div>
           )}
         </div>
       </div>

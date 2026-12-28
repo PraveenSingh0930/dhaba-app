@@ -1,4 +1,5 @@
 // Shared helpers for money, dates and CSV export
+import { dateLocale } from './i18n'
 
 const pad = (n) => String(n).padStart(2, '0')
 
@@ -6,7 +7,7 @@ export const rupees = (n) =>
   '₹' + Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
 export const dateTime = (value) =>
-  new Date(value).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })
+  new Date(value).toLocaleString(dateLocale(), { dateStyle: 'medium', timeStyle: 'short' })
 
 // Local calendar date as yyyy-mm-dd, daysAgo days before today
 export function localDate(daysAgo = 0) {
