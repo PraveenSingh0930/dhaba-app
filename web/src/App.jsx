@@ -3,13 +3,16 @@ import { useAuth } from './lib/auth'
 import { supabase } from './lib/supabase'
 import { ROLE_LABELS, canManageUsers } from './lib/permissions'
 import Login from './pages/Login'
-import Users from './pages/Users'
+import Dashboard from './pages/Dashboard'
+import Billing from './pages/Billing'
+import Orders from './pages/Orders'
 import Menu from './pages/Menu'
 import Inventory from './pages/Inventory'
+import Users from './pages/Users'
 
 function App() {
   const { session, profile, loading, signOut } = useAuth()
-  const [page, setPage] = useState('home')
+  const [page, setPage] = useState('dashboard')
 
   if (!supabase) {
     return (
@@ -30,7 +33,9 @@ function App() {
   }
 
   const tabs = [
-    { id: 'home', label: 'Home' },
+    { id: 'dashboard', label: 'Dashboard' },
+    { id: 'billing', label: 'New bill' },
+    { id: 'orders', label: 'Bills' },
     { id: 'menu', label: 'Menu' },
     { id: 'inventory', label: 'Inventory' },
     ...(canManageUsers(profile.role) ? [{ id: 'users', label: 'Users' }] : []),
@@ -38,28 +43,28 @@ function App() {
 
   return (
     <div className="min-h-screen bg-surface">
-      <header className="bg-brand text-white px-6 py-3 flex items-center justify-between">
+      <header className="bg-brand text-white px-6 py-3 flex items-center justify-between no-print">
         <span className="font-display text-lg font-extrabold">Dhaba<span className="text-brand-soft">POS</span></span>
         <div className="flex items-center gap-4 text-sm">
           <span>{profile.full_name || session.user.email} · {ROLE_LABELS[profile.role]}</span>
           <button onClick={signOut} className="border border-white/60 rounded px-3 py-1">Sign out</button>
         </div>
       </header>
-      <nav className="bg-white border-b px-6 flex gap-4">
+      <nav className="bg-white border-b px-6 flex gap-4 overflow-x-auto no-print">
         {tabs.map((t) => (
           <button key={t.id} onClick={() => setPage(t.id)}
-            className={`py-3 ${page === t.id ? 'font-semibold border-b-2 border-brand' : ''}`}>
+            className={`py-3 whitespace-nowrap ${page === t.id ? 'font-semibold border-b-2 border-brand' : ''}`}>
             {t.label}
           </button>
         ))}
       </nav>
       <main className="p-6">
-        {page === 'users' && canManageUsers(profile.role) && <Users me={profile} />}
+        {page === 'dashboard' && <Dashboard />}
+        {page === 'billing' && <Billing />}
+        {page === 'orders' && <Orders />}
         {page === 'menu' && <Menu me={profile} />}
         {page === 'inventory' && <Inventory me={profile} />}
-        {page === 'home' && (
-          <p className="text-gray-700">Welcome, {profile.full_name || 'there'}. Billing and inventory screens arrive in later phases.</p>
-        )}
+        {page === 'users' && canManageUsers(profile.role) && <Users me={profile} />}
       </main>
     </div>
   )
