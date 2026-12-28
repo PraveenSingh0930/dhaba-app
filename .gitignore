@@ -5,3 +5,7 @@ dist/
 !.env.example
 .DS_Store
 *.log
+
+# Local-only: Stitch design exports and Wrangler cache (not needed by the app or Cloudflare build)
+designs/
+.wrangler/
