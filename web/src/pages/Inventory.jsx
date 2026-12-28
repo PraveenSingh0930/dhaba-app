@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import Icon from '../components/Icon'
+import RecipeEditor from '../components/RecipeEditor'
 import { canManageMenu } from '../lib/permissions'
 import { downloadCsv, qty as fmtQty } from '../lib/format'
 
@@ -56,6 +57,18 @@ export default function Inventory({ me }) {
   useEffect(() => {
     load()
   }, [])
+
+  async function removeIngredient(i) {
+    const ok = window.confirm(
+      `Delete "${i.name}"?\n\nThis removes it from all recipes and deletes its stock history. This cannot be undone.`,
+    )
+    if (!ok) return
+    const { error } = await supabase.rpc('delete_ingredient', { p_ingredient_id: i.id })
+    if (error) return setError(error.message)
+    setMessage(`Deleted ${i.name}`)
+    setError('')
+    load()
+  }
 
   const counts = useMemo(() => {
     const active = items.filter((i) => i.is_active)
@@ -237,14 +250,23 @@ export default function Inventory({ me }) {
                     </td>
                     {canEdit && (
                       <td className="py-space-md px-space-lg text-right">
-                        {i.is_active && (
+                        <div className="flex items-center justify-end gap-space-sm">
+                          {i.is_active && (
+                            <button
+                              onClick={() => setAdjusting({ item: i, type: 'purchase' })}
+                              className="bg-primary text-on-primary font-label-sm text-label-sm px-space-md py-1.5 rounded-lg shadow-sm hover:bg-primary-container"
+                            >
+                              Receive Stock
+                            </button>
+                          )}
                           <button
-                            onClick={() => setAdjusting({ item: i, type: 'purchase' })}
-                            className="bg-primary text-on-primary font-label-sm text-label-sm px-space-md py-1.5 rounded-lg shadow-sm hover:bg-primary-container"
+                            onClick={() => removeIngredient(i)}
+                            title="Delete ingredient"
+                            className="w-8 h-8 rounded-lg flex items-center justify-center text-error hover:bg-error-container"
                           >
-                            Receive Stock
+                            <Icon name="delete" className="text-[18px]" />
                           </button>
-                        )}
+                        </div>
                       </td>
                     )}
                   </tr>
@@ -257,6 +279,8 @@ export default function Inventory({ me }) {
           </table>
         </div>
       </div>
+
+      <RecipeEditor me={me} />
 
       {adding && (
         <AddItemModal

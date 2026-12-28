@@ -1,15 +1,26 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { canManageMenu } from '../lib/permissions'
+import { rupees } from '../lib/format'
+import Icon from '../components/Icon'
 
 const emptyItem = { id: null, category_id: '', name: '', price: '', tax_percent: '0', unit: 'plate', is_active: true }
+
+const fieldClass =
+  'bg-surface-container-low rounded-lg px-space-md py-space-sm font-body-md text-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30 w-full'
+const labelClass = 'flex flex-col gap-1 font-label-md text-label-md text-on-surface-variant'
+const btnPrimary =
+  'inline-flex items-center gap-2 px-space-lg py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg hover:bg-primary-container transition-colors disabled:opacity-50'
+const btnSecondary =
+  'inline-flex items-center gap-2 px-space-lg py-2.5 rounded-lg bg-surface-container text-on-surface font-label-lg text-label-lg hover:bg-surface-container-high transition-colors'
 
 export default function Menu({ me }) {
   const editable = canManageMenu(me.role)
   const [categories, setCategories] = useState([])
   const [items, setItems] = useState([])
   const [filter, setFilter] = useState('all')
-  const [form, setForm] = useState(emptyItem)
+  const [form, setForm] = useState(null) // null = closed, object = open (new or edit)
+  const [showImport, setShowImport] = useState(false)
   const [newCategory, setNewCategory] = useState('')
   const [csv, setCsv] = useState('')
   const [message, setMessage] = useState('')
@@ -30,6 +41,13 @@ export default function Menu({ me }) {
   }, [])
 
   const categoryName = useMemo(() => Object.fromEntries(categories.map((c) => [c.id, c.name])), [categories])
+  const countByCategory = useMemo(() => {
+    const counts = {}
+    items.forEach((i) => {
+      counts[i.category_id] = (counts[i.category_id] || 0) + 1
+    })
+    return counts
+  }, [items])
   const visibleItems = items.filter((i) => filter === 'all' || i.category_id === filter)
 
   function flash(text) {
@@ -74,12 +92,12 @@ export default function Menu({ me }) {
       : supabase.from('menu_items').insert(payload)
     const { error } = await request
     if (error) return fail(error)
-    setForm(emptyItem)
-    flash('Item saved')
+    setForm(null)
+    flash(form.id ? 'Item updated' : 'Item added')
     load()
   }
 
-  function editItem(i) {
+  function openEdit(i) {
     setForm({
       id: i.id,
       category_id: i.category_id,
@@ -89,6 +107,10 @@ export default function Menu({ me }) {
       unit: i.unit,
       is_active: i.is_active,
     })
+  }
+
+  function openNew() {
+    setForm({ ...emptyItem, category_id: filter !== 'all' ? filter : categories[0]?.id || '' })
   }
 
   async function toggleItem(i) {
@@ -140,131 +162,236 @@ export default function Menu({ me }) {
     const { error } = await supabase.from('menu_items').upsert([...unique.values()], { onConflict: 'category_id,name' })
     if (error) return fail(error)
     setCsv('')
+    setShowImport(false)
     flash(`Imported ${unique.size} items`)
     load()
   }
 
   return (
-    <section className="flex flex-col gap-6">
-      <h2 className="text-xl font-semibold text-brand-strong">Menu</h2>
-      {!editable && <p className="text-sm text-gray-600">You can view the menu. Only Managers and above can change it.</p>}
-      {message && <p className="text-sm text-green-700">{message}</p>}
-      {error && <p className="text-sm text-red-600">{error}</p>}
-
-      <div className="grid gap-6 md:grid-cols-2">
-        <div className="bg-white rounded-xl shadow-sm p-4 flex flex-col gap-3">
-          <h3 className="font-semibold">Categories</h3>
-          <ul className="flex flex-col gap-2 text-sm">
-            {categories.map((c) => (
-              <li key={c.id} className="flex items-center justify-between">
-                <span className={c.is_active ? '' : 'text-gray-400 line-through'}>{c.name}</span>
-                {editable && (
-                  <button onClick={() => toggleCategory(c)} className="border rounded px-2 py-0.5">
-                    {c.is_active ? 'Hide' : 'Show'}
-                  </button>
-                )}
-              </li>
-            ))}
-            {categories.length === 0 && <li className="text-gray-500">No categories yet.</li>}
-          </ul>
-          {editable && (
-            <form onSubmit={addCategory} className="flex gap-2">
-              <input value={newCategory} onChange={(e) => setNewCategory(e.target.value)} placeholder="New category"
-                className="border rounded px-3 py-1 flex-1" />
-              <button className="bg-brand text-white rounded px-3 py-1">Add</button>
-            </form>
-          )}
+    <section className="flex flex-col gap-space-lg">
+      {/* Header */}
+      <div className="flex flex-wrap items-end justify-between gap-space-md">
+        <div>
+          <h2 className="font-headline-lg text-headline-lg text-on-surface">Menu</h2>
+          <p className="font-body-md text-body-md text-on-surface-variant">
+            {items.length} dishes and drinks in {categories.length} categories
+          </p>
         </div>
-
         {editable && (
-          <div className="bg-white rounded-xl shadow-sm p-4 flex flex-col gap-3">
-            <h3 className="font-semibold">Import many items</h3>
-            <p className="text-xs text-gray-600">One item per line: category,item,price,tax percent,unit. Example: Cold drinks,Thums Up 300 ml,40,5,bottle</p>
-            <textarea value={csv} onChange={(e) => setCsv(e.target.value)} rows={6}
-              className="border rounded px-3 py-2 text-sm font-mono" />
-            <button onClick={importCsv} className="bg-brand text-white rounded px-3 py-1 self-start">Import</button>
+          <div className="flex gap-space-sm">
+            <button onClick={() => setShowImport(true)} className={btnSecondary}>
+              <Icon name="upload_file" className="text-[20px]" /> Import CSV
+            </button>
+            <button onClick={openNew} className={btnPrimary}>
+              <Icon name="add" className="text-[20px]" /> Add item
+            </button>
           </div>
         )}
       </div>
 
-      {editable && (
-        <form onSubmit={saveItem} className="bg-white rounded-xl shadow-sm p-4 grid gap-3 md:grid-cols-6 items-end">
-          <label className="flex flex-col text-sm md:col-span-2">Item name
-            <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })}
-              className="border rounded px-3 py-1" />
-          </label>
-          <label className="flex flex-col text-sm">Category
-            <select required value={form.category_id} onChange={(e) => setForm({ ...form, category_id: e.target.value })}
-              className="border rounded px-2 py-1">
-              <option value="">Choose</option>
-              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </label>
-          <label className="flex flex-col text-sm">Price (₹)
-            <input required type="number" min="0" step="0.01" value={form.price}
-              onChange={(e) => setForm({ ...form, price: e.target.value })} className="border rounded px-3 py-1" />
-          </label>
-          <label className="flex flex-col text-sm">Tax %
-            <input type="number" min="0" max="100" step="0.01" value={form.tax_percent}
-              onChange={(e) => setForm({ ...form, tax_percent: e.target.value })} className="border rounded px-3 py-1" />
-          </label>
-          <label className="flex flex-col text-sm">Unit
-            <input value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })}
-              className="border rounded px-3 py-1" />
-          </label>
-          <div className="flex gap-2 md:col-span-6">
-            <button className="bg-brand text-white rounded px-4 py-1">{form.id ? 'Update item' : 'Add item'}</button>
-            {form.id && <button type="button" onClick={() => setForm(emptyItem)} className="border rounded px-4 py-1">Cancel</button>}
-          </div>
-        </form>
+      {!editable && (
+        <p className="font-body-sm text-body-sm text-on-surface-variant bg-surface-container-low rounded-lg px-space-md py-space-sm">
+          You can view the menu. Only Managers and above can change it.
+        </p>
+      )}
+      {message && <p className="font-body-sm text-body-sm text-success">{message}</p>}
+      {error && <p className="font-body-sm text-body-sm text-error">{error}</p>}
+
+      {/* Categories */}
+      <div className="bg-surface-container-lowest rounded-xl shadow-sm p-space-lg flex flex-col gap-space-md">
+        <div className="flex flex-wrap items-center gap-space-sm">
+          <CategoryPill active={filter === 'all'} onClick={() => setFilter('all')} label="All" count={items.length} />
+          {categories.map((c) => (
+            <div key={c.id} className="flex items-center gap-1">
+              <CategoryPill
+                active={filter === c.id}
+                onClick={() => setFilter(c.id)}
+                label={c.name}
+                count={countByCategory[c.id] || 0}
+                muted={!c.is_active}
+              />
+              {editable && (
+                <button
+                  onClick={() => toggleCategory(c)}
+                  title={c.is_active ? 'Hide category' : 'Show category'}
+                  className="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container"
+                >
+                  <Icon name={c.is_active ? 'visibility' : 'visibility_off'} className="text-[18px]" />
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+        {editable && (
+          <form onSubmit={addCategory} className="flex flex-wrap gap-space-sm">
+            <input
+              value={newCategory}
+              onChange={(e) => setNewCategory(e.target.value)}
+              placeholder="New category name"
+              className={`${fieldClass} max-w-xs`}
+            />
+            <button className={btnSecondary}>
+              <Icon name="create_new_folder" className="text-[20px]" /> Add category
+            </button>
+          </form>
+        )}
+      </div>
+
+      {/* Dish cards */}
+      {visibleItems.length === 0 ? (
+        <div className="bg-surface-container-lowest rounded-xl shadow-sm p-space-xl text-center font-body-md text-body-md text-on-surface-variant">
+          No items here yet.{editable && ' Use "Add item" to create one.'}
+        </div>
+      ) : (
+        <div className="grid gap-space-md sm:grid-cols-2 xl:grid-cols-3">
+          {visibleItems.map((i) => (
+            <article
+              key={i.id}
+              className={`bg-surface-container-lowest rounded-xl shadow-sm p-space-lg flex flex-col gap-space-md border border-outline-variant/30 ${
+                i.is_active ? '' : 'opacity-60'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-space-sm">
+                <div className="min-w-0">
+                  <span className="font-label-sm text-label-sm uppercase tracking-wide text-primary">
+                    {categoryName[i.category_id]}
+                  </span>
+                  <h3 className="font-headline-sm text-headline-sm text-on-surface truncate">{i.name}</h3>
+                </div>
+                <span
+                  className={`shrink-0 px-2 py-0.5 rounded font-label-sm text-label-sm font-bold ${
+                    i.is_active ? 'bg-tertiary-fixed text-on-tertiary-fixed' : 'bg-surface-container-high text-on-surface-variant'
+                  }`}
+                >
+                  {i.is_active ? 'Active' : 'Hidden'}
+                </span>
+              </div>
+
+              <div className="flex items-end justify-between">
+                <div className="flex flex-col">
+                  <span className="font-numeric-pos-lg text-numeric-pos-lg text-on-surface">{rupees(i.price)}</span>
+                  <span className="font-body-sm text-body-sm text-on-surface-variant">
+                    per {i.unit} · tax {Number(i.tax_percent)}%
+                  </span>
+                </div>
+                {editable && (
+                  <div className="flex gap-1">
+                    <button
+                      onClick={() => openEdit(i)}
+                      title="Edit"
+                      className="p-2 rounded-lg text-primary hover:bg-primary-fixed/40"
+                    >
+                      <Icon name="edit" className="text-[20px]" />
+                    </button>
+                    <button
+                      onClick={() => toggleItem(i)}
+                      title={i.is_active ? 'Hide from billing' : 'Show on billing'}
+                      className="p-2 rounded-lg text-on-surface-variant hover:bg-surface-container"
+                    >
+                      <Icon name={i.is_active ? 'visibility_off' : 'visibility'} className="text-[20px]" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
       )}
 
-      <div className="flex flex-col gap-2">
-        <label className="text-sm">Show category
-          <select value={filter} onChange={(e) => setFilter(e.target.value)} className="border rounded px-2 py-1 ml-2">
-            <option value="all">All</option>
-            {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-        </label>
-        <div className="overflow-x-auto bg-white rounded-xl shadow-sm">
-          <table className="min-w-full text-sm">
-            <thead className="bg-brand-tint text-left">
-              <tr>
-                <th className="px-4 py-2">Item</th>
-                <th className="px-4 py-2">Category</th>
-                <th className="px-4 py-2">Price</th>
-                <th className="px-4 py-2">Tax %</th>
-                <th className="px-4 py-2">Unit</th>
-                <th className="px-4 py-2">Status</th>
-                {editable && <th className="px-4 py-2">Actions</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {visibleItems.map((i) => (
-                <tr key={i.id} className="border-t">
-                  <td className="px-4 py-2">{i.name}</td>
-                  <td className="px-4 py-2">{categoryName[i.category_id]}</td>
-                  <td className="px-4 py-2">₹{Number(i.price).toFixed(2)}</td>
-                  <td className="px-4 py-2">{Number(i.tax_percent)}%</td>
-                  <td className="px-4 py-2">{i.unit}</td>
-                  <td className="px-4 py-2">{i.is_active ? 'Active' : 'Hidden'}</td>
-                  {editable && (
-                    <td className="px-4 py-2 flex gap-2">
-                      <button onClick={() => editItem(i)} className="border rounded px-2 py-0.5">Edit</button>
-                      <button onClick={() => toggleItem(i)} className="border rounded px-2 py-0.5">
-                        {i.is_active ? 'Hide' : 'Show'}
-                      </button>
-                    </td>
-                  )}
-                </tr>
-              ))}
-              {visibleItems.length === 0 && (
-                <tr><td className="px-4 py-3 text-gray-500" colSpan={7}>No items yet.</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      {/* Add / edit item dialog */}
+      {form && (
+        <Dialog title={form.id ? 'Edit item' : 'Add item'} onClose={() => setForm(null)}>
+          <form onSubmit={saveItem} className="grid gap-space-md sm:grid-cols-2">
+            <label className={`${labelClass} sm:col-span-2`}>
+              Item name
+              <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={fieldClass} />
+            </label>
+            <label className={labelClass}>
+              Category
+              <select required value={form.category_id} onChange={(e) => setForm({ ...form, category_id: e.target.value })} className={fieldClass}>
+                <option value="">Choose</option>
+                {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </label>
+            <label className={labelClass}>
+              Price (₹)
+              <input required type="number" min="0" step="0.01" value={form.price}
+                onChange={(e) => setForm({ ...form, price: e.target.value })} className={fieldClass} />
+            </label>
+            <label className={labelClass}>
+              Tax %
+              <input type="number" min="0" max="100" step="0.01" value={form.tax_percent}
+                onChange={(e) => setForm({ ...form, tax_percent: e.target.value })} className={fieldClass} />
+            </label>
+            <label className={labelClass}>
+              Unit
+              <input value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} className={fieldClass} />
+            </label>
+            <label className="flex items-center gap-2 font-body-md text-body-md text-on-surface sm:col-span-2">
+              <input type="checkbox" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} />
+              Show on billing screen
+            </label>
+            <div className="flex justify-end gap-space-sm sm:col-span-2">
+              <button type="button" onClick={() => setForm(null)} className={btnSecondary}>Cancel</button>
+              <button className={btnPrimary}>{form.id ? 'Save changes' : 'Add item'}</button>
+            </div>
+          </form>
+        </Dialog>
+      )}
+
+      {/* CSV import dialog */}
+      {showImport && (
+        <Dialog title="Import many items" onClose={() => setShowImport(false)}>
+          <div className="flex flex-col gap-space-md">
+            <p className="font-body-sm text-body-sm text-on-surface-variant">
+              One item per line: category, item, price, tax percent, unit. Missing categories are created automatically.
+            </p>
+            <code className="block bg-surface-container-low rounded-lg px-space-md py-space-sm font-body-sm text-body-sm">
+              Cold drinks,Thums Up 300 ml,40,5,bottle
+            </code>
+            <textarea value={csv} onChange={(e) => setCsv(e.target.value)} rows={8} className={`${fieldClass} font-mono`} />
+            <div className="flex justify-end gap-space-sm">
+              <button type="button" onClick={() => setShowImport(false)} className={btnSecondary}>Cancel</button>
+              <button type="button" onClick={importCsv} className={btnPrimary}>Import</button>
+            </div>
+          </div>
+        </Dialog>
+      )}
     </section>
+  )
+}
+
+function CategoryPill({ active, onClick, label, count, muted }) {
+  return (
+    <button
+      onClick={onClick}
+      className={`inline-flex items-center gap-2 px-space-md py-2 rounded-full font-label-lg text-label-lg transition-colors ${
+        active
+          ? 'bg-primary text-on-primary'
+          : 'bg-surface-container text-on-surface-variant hover:bg-surface-container-high'
+      } ${muted ? 'line-through opacity-60' : ''}`}
+    >
+      {label}
+      <span className={`px-1.5 rounded-full text-[11px] ${active ? 'bg-on-primary/20' : 'bg-surface-container-high'}`}>{count}</span>
+    </button>
+  )
+}
+
+function Dialog({ title, onClose, children }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-space-md" onClick={onClose}>
+      <div
+        className="bg-surface-container-lowest rounded-xl shadow-xl w-full max-w-2xl p-space-xl flex flex-col gap-space-lg max-h-[90vh] overflow-y-auto"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between">
+          <h3 className="font-headline-md text-headline-md text-on-surface">{title}</h3>
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-surface-container text-on-surface-variant" title="Close">
+            <Icon name="close" className="text-[20px]" />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
   )
 }
