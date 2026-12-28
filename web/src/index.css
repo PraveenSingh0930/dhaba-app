@@ -238,7 +238,8 @@ span[class*="rounded-full"] {
   to { opacity: 1; transform: none; }
 }
 .page-enter {
-  animation: page-enter 0.32s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  /* backwards, not both: a finished transform would trap position: fixed dialogs inside the page */
+  animation: page-enter 0.32s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
 }
 
 /* Small rise-in for cards and rows appearing after loading */
@@ -247,7 +248,7 @@ span[class*="rounded-full"] {
   to { opacity: 1; transform: none; }
 }
 .rise-in {
-  animation: rise-in 0.28s ease-out both;
+  animation: rise-in 0.28s ease-out backwards;
 }
 
 /* Smooth colour and size changes on interactive elements.
