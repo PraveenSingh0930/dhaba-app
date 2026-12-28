@@ -33,7 +33,7 @@ function windowsFor(range) {
 
 const sumOf = (rows, key) => rows.reduce((s, r) => s + Number(r[key]), 0)
 
-export default function Dashboard({ onNavigate }) {
+export default function Dashboard({ onNavigate, tenant }) {
   const [range, setRange] = useState('today')
   const [orders, setOrders] = useState([])
   const [stock, setStock] = useState([])
@@ -46,11 +46,12 @@ export default function Dashboard({ onNavigate }) {
       supabase
         .from('orders')
         .select('id, bill_no, order_type, table_label, grand_total, payment_method, status, created_at, order_items(item_name, qty, line_total)')
+        .eq('tenant_id', tenant.id)
         .gte('created_at', w.prevStart.toISOString())
         .lt('created_at', w.end.toISOString())
         .order('created_at', { ascending: false })
         .limit(2000),
-      supabase.from('ingredients').select('name, unit, current_qty, low_threshold').eq('is_active', true),
+      supabase.from('ingredients').select('name, unit, current_qty, low_threshold').eq('tenant_id', tenant.id).eq('is_active', true),
     ])
     if (o.error || s.error) return setError((o.error || s.error).message)
     setOrders(o.data)

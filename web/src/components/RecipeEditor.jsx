@@ -4,7 +4,7 @@ import Icon from './Icon'
 import { canManageMenu } from '../lib/permissions'
 
 // Links each menu item to the ingredients it uses. Billing uses these to reduce stock.
-export default function RecipeEditor({ me }) {
+export default function RecipeEditor({ me, tenant }) {
   const canEdit = canManageMenu(me.role)
   const [menuItems, setMenuItems] = useState([])
   const [ingredients, setIngredients] = useState([])
@@ -17,10 +17,10 @@ export default function RecipeEditor({ me }) {
 
   async function load() {
     const [m, i, u, r] = await Promise.all([
-      supabase.from('menu_items').select('id, name').order('name'),
-      supabase.from('ingredients').select('id, name, unit').eq('is_active', true).order('name'),
+      supabase.from('menu_items').select('id, name').eq('tenant_id', tenant.id).order('name'),
+      supabase.from('ingredients').select('id, name, unit').eq('tenant_id', tenant.id).eq('is_active', true).order('name'),
       supabase.from('units').select('code, label, family').order('family').order('code'),
-      supabase.from('recipes').select('menu_item_id, ingredient_id, qty, unit'),
+      supabase.from('recipes').select('menu_item_id, ingredient_id, qty, unit').eq('tenant_id', tenant.id),
     ])
     const err = m.error || i.error || u.error || r.error
     if (err) return setError(err.message)
@@ -63,7 +63,7 @@ export default function RecipeEditor({ me }) {
     if (delError) return setError(delError.message)
     if (clean.length) {
       const { error } = await supabase.from('recipes').insert(
-        clean.map((r) => ({ menu_item_id: itemId, ingredient_id: r.ingredient_id, qty: Number(r.qty), unit: r.unit })),
+        clean.map((r) => ({ tenant_id: tenant.id, menu_item_id: itemId, ingredient_id: r.ingredient_id, qty: Number(r.qty), unit: r.unit })),
       )
       if (error) return setError(error.message)
     }

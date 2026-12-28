@@ -1,11 +1,10 @@
 import Icon from './Icon'
-import { BRAND } from '../brand'
 import { rupees } from '../lib/format'
 
 const PAY_LABEL = { upi: 'UPI / QR', cash: 'Cash', card: 'Card' }
 
 // Thermal-style receipt (80 mm). Printed with the browser's print dialog.
-export default function Receipt({ billNo, lines, subtotal, tax, roundOff, total, orderType, table, payment, deducted, when, cashier }) {
+export default function Receipt({ billNo, lines, subtotal, tax, roundOff, total, orderType, table, payment, deducted, when, cashier, shop }) {
   const typeText = orderType === 'dine_in' ? `DINE-IN${table ? ` (TABLE ${table})` : ''}` : 'TAKEAWAY'
   return (
     <div id="receipt" className="bg-surface-container-lowest p-space-md rounded-xl shadow-md flex flex-col relative overflow-hidden text-neutral-900 font-mono text-[13px] leading-tight select-none">
@@ -14,9 +13,9 @@ export default function Receipt({ billNo, lines, subtotal, tax, roundOff, total,
           <Icon name="restaurant" className="text-primary text-[18px]" />
           <span className="font-bold text-[15px] tracking-wider text-neutral-950 font-sans">DHABA POS</span>
         </div>
-        <p className="font-sans text-[11px] font-semibold text-neutral-700">{BRAND.shop}</p>
-        {BRAND.address && <p className="text-[10px] text-neutral-500">{BRAND.address}</p>}
-        {BRAND.gstin && <p className="text-[10px] text-neutral-500">GSTIN: {BRAND.gstin}</p>}
+        <p className="font-sans text-[11px] font-semibold text-neutral-700">{shop?.name}</p>
+        {shop?.address && <p className="text-[10px] text-neutral-500">{shop.address}</p>}
+        {shop?.gstin && <p className="text-[10px] text-neutral-500">GSTIN: {shop.gstin}</p>}
       </div>
 
       <div className="py-space-xs border-b border-dashed border-neutral-300 text-[11px] flex flex-col gap-0.5">

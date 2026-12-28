@@ -21,7 +21,7 @@ function useOnline() {
 const shiftLabel = () => (new Date().getHours() < 16 ? 'Shift 1 • Lunch' : 'Shift 2 • Dinner')
 
 // Stitch header and status bar around every screen
-export default function Shell({ profile, tabs, page, onNavigate, onSignOut, children }) {
+export default function Shell({ profile, tenant, tabs, page, onNavigate, onSignOut, children }) {
   const online = useOnline()
   const name = profile.full_name || 'Staff'
 
@@ -30,12 +30,16 @@ export default function Shell({ profile, tabs, page, onNavigate, onSignOut, chil
       <header className="fixed top-0 left-0 right-0 w-full z-50 bg-surface-container-lowest/95 backdrop-blur-md shadow-[0_1px_8px_rgba(0,0,0,0.04)] no-print">
         <div className="h-16 w-full px-gutter flex items-center justify-between gap-space-md">
           <div className="flex items-center gap-space-md shrink-0">
-            <div className="h-9 w-9 rounded-xl bg-primary flex items-center justify-center">
-              <Icon name="restaurant" filled className="text-on-primary text-[20px]" />
-            </div>
+            {tenant.logo_url ? (
+              <img src={tenant.logo_url} alt="" className="h-9 w-9 rounded-xl object-cover" />
+            ) : (
+              <div className="h-9 w-9 rounded-xl bg-primary flex items-center justify-center">
+                <Icon name="restaurant" filled className="text-on-primary text-[20px]" />
+              </div>
+            )}
             <div className="flex flex-col">
-              <span className="font-headline-sm text-headline-sm text-on-surface tracking-tight leading-tight">{BRAND.name}</span>
-              <span className="font-label-sm text-label-sm text-on-surface-variant">{BRAND.shop}</span>
+              <span className="font-headline-sm text-headline-sm text-on-surface tracking-tight leading-tight">{tenant.name}</span>
+              <span className="font-label-sm text-label-sm text-on-surface-variant">{tenant.tagline}</span>
             </div>
           </div>
 
@@ -71,7 +75,7 @@ export default function Shell({ profile, tabs, page, onNavigate, onSignOut, chil
               </div>
               <div className="hidden md:flex flex-col text-left pr-space-xs">
                 <span className="font-label-md text-label-md text-on-surface leading-tight">{name}</span>
-                <span className="font-label-sm text-label-sm text-primary uppercase font-bold tracking-wider">{ROLE_LABELS[profile.role]}</span>
+                <span className="font-label-sm text-label-sm text-primary uppercase font-bold tracking-wider">{profile.is_platform_admin ? 'Platform Owner' : ROLE_LABELS[profile.role]}</span>
               </div>
             </div>
             <button

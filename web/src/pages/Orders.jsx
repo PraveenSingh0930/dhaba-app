@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import Icon from '../components/Icon'
 import Receipt from '../components/Receipt'
-import { BRAND } from '../brand'
 import { canManageMenu } from '../lib/permissions'
 import { rupees, rupeesShort, dateTime, localDate, startOfLocalDay, endOfLocalDay, qty as fmtQty } from '../lib/format'
 
@@ -27,7 +26,7 @@ function bounds(range) {
 
 const typeText = (o) => (o.order_type === 'dine_in' ? `Dine-in ${o.table_label ?? ''}`.trim() : 'Takeaway')
 
-export default function Orders({ me }) {
+export default function Orders({ me, tenant }) {
   const [range, setRange] = useState('today')
   const [filter, setFilter] = useState('all')
   const [search, setSearch] = useState('')
@@ -38,7 +37,7 @@ export default function Orders({ me }) {
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
 
-  const canCancel = ['superadmin', 'admin'].includes(me.role)
+  const canCancel = me.role === 'admin'
 
   async function load() {
     setError('')
@@ -46,6 +45,7 @@ export default function Orders({ me }) {
     const { data, error } = await supabase
       .from('orders')
       .select('id, bill_no, order_type, table_label, subtotal, tax_total, round_off, grand_total, payment_method, stock_deducted, status, cancelled_at, cancel_reason, created_at, order_items(item_name, unit_price, qty, line_total), profiles!created_by(full_name)')
+      .eq('tenant_id', tenant.id)
       .gte('created_at', startOfLocalDay(b.from))
       .lte('created_at', endOfLocalDay(b.to))
       .order('created_at', { ascending: false })
@@ -67,6 +67,7 @@ export default function Orders({ me }) {
     supabase
       .from('stock_movements')
       .select('qty, unit, ingredients(name)')
+      .eq('tenant_id', tenant.id)
       .eq('movement_type', 'sale')
       .eq('reason', `Bill #${selected.bill_no}`)
       .then(({ data }) => setUsage(data || []))
@@ -221,7 +222,7 @@ export default function Orders({ me }) {
                           {selected.status === 'cancelled' ? 'Cancelled' : 'Settled'}
                         </span>
                       </div>
-                      <span className="font-body-sm text-body-sm text-secondary">{BRAND.shop} • {typeText(selected)}</span>
+                      <span className="font-body-sm text-body-sm text-secondary">{tenant.name} • {typeText(selected)}</span>
                     </div>
                   </div>
                   <button
@@ -358,6 +359,7 @@ export default function Orders({ me }) {
                   deducted={selected.stock_deducted}
                   when={new Date(selected.created_at)}
                   cashier={selected.profiles?.full_name}
+                  shop={tenant}
                 />
               </div>
             </>

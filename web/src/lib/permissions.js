@@ -1,26 +1,17 @@
-// Mirrors the database rules in supabase migrations. The database is the real enforcement; this only controls what the UI shows.
+// Mirrors the database rules. The database is the real enforcement; this only controls what the UI shows.
+// Platform owner is shown as admin inside every shop (see ShopApp), so these checks only need the shop roles.
 export const ROLE_LABELS = {
-  superadmin: 'SuperAdmin',
   admin: 'Admin',
   manager: 'Manager',
   employee: 'Employee',
 }
 
-export const canManageUsers = (role) => role === 'superadmin' || role === 'admin'
+export const ROLES = ['admin', 'manager', 'employee']
 
-// Roles a user may assign to others
-export function assignableRoles(role) {
-  if (role === 'superadmin') return ['superadmin', 'admin', 'manager', 'employee']
-  if (role === 'admin') return ['manager', 'employee']
-  return []
-}
+export const canManageUsers = (role) => role === 'admin'
 
-// Whether the signed-in user may change a given profile
-export function canEditProfile(me, target) {
-  if (me.role === 'superadmin') return true
-  if (me.role === 'admin') return ['manager', 'employee'].includes(target.role)
-  return false
-}
+// Admin and Manager can change the menu and stock; Employees only view it
+export const canManageMenu = (role) => role === 'admin' || role === 'manager'
 
-// SuperAdmin, Admin and Manager can change the menu; Employees only view it
-export const canManageMenu = (role) => ['superadmin', 'admin', 'manager'].includes(role)
+// Only the shop Admin can cancel bills
+export const canCancelBills = (role) => role === 'admin'

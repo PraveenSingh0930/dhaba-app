@@ -14,7 +14,7 @@ const btnPrimary =
 const btnSecondary =
   'inline-flex items-center gap-2 px-space-lg py-2.5 rounded-lg bg-surface-container text-on-surface font-label-lg text-label-lg hover:bg-surface-container-high transition-colors'
 
-export default function Menu({ me }) {
+export default function Menu({ me, tenant }) {
   const editable = canManageMenu(me.role)
   const [categories, setCategories] = useState([])
   const [items, setItems] = useState([])
@@ -28,8 +28,8 @@ export default function Menu({ me }) {
 
   async function load() {
     const [cats, its] = await Promise.all([
-      supabase.from('categories').select('id, name, sort_order, is_active').order('sort_order').order('name'),
-      supabase.from('menu_items').select('id, category_id, name, price, tax_percent, unit, is_active').order('name'),
+      supabase.from('categories').select('id, name, sort_order, is_active').eq('tenant_id', tenant.id).order('sort_order').order('name'),
+      supabase.from('menu_items').select('id, category_id, name, price, tax_percent, unit, is_active').eq('tenant_id', tenant.id).order('name'),
     ])
     if (cats.error || its.error) return fail(cats.error || its.error)
     setCategories(cats.data)
@@ -64,7 +64,7 @@ export default function Menu({ me }) {
     e.preventDefault()
     const name = newCategory.trim()
     if (!name) return
-    const { error } = await supabase.from('categories').insert({ name, sort_order: categories.length + 1 })
+    const { error } = await supabase.from('categories').insert({ tenant_id: tenant.id, name, sort_order: categories.length + 1 })
     if (error) return fail(error)
     setNewCategory('')
     flash('Category added')
@@ -80,6 +80,7 @@ export default function Menu({ me }) {
   async function saveItem(e) {
     e.preventDefault()
     const payload = {
+      tenant_id: tenant.id,
       category_id: form.category_id,
       name: form.name.trim(),
       price: Number(form.price),
@@ -137,7 +138,7 @@ export default function Menu({ me }) {
     if (newNames.length) {
       const { data, error } = await supabase
         .from('categories')
-        .insert(newNames.map((name, k) => ({ name, sort_order: categories.length + k + 1 })))
+        .insert(newNames.map((name, k) => ({ tenant_id: tenant.id, name, sort_order: categories.length + k + 1 })))
         .select('id, name')
       if (error) return fail(error)
       data.forEach((c) => {
@@ -150,6 +151,7 @@ export default function Menu({ me }) {
     rows.forEach(([cat, name, price, tax, unit]) => {
       const category_id = idByName[cat.toLowerCase()]
       unique.set(`${category_id}|${name}`, {
+        tenant_id: tenant.id,
         category_id,
         name,
         price: Number(price),

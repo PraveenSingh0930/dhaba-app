@@ -35,7 +35,7 @@ function statusOf(i) {
   return 'in'
 }
 
-export default function Inventory({ me }) {
+export default function Inventory({ me, tenant }) {
   const [items, setItems] = useState([])
   const [filter, setFilter] = useState('all')
   const [search, setSearch] = useState('')
@@ -49,6 +49,7 @@ export default function Inventory({ me }) {
     const { data, error } = await supabase
       .from('ingredients')
       .select('id, name, unit, current_qty, low_threshold, is_active')
+      .eq('tenant_id', tenant.id)
       .order('name')
     if (error) return setError(error.message)
     setItems(data)
@@ -280,10 +281,11 @@ export default function Inventory({ me }) {
         </div>
       </div>
 
-      <RecipeEditor me={me} />
+      <RecipeEditor me={me} tenant={tenant} />
 
       {adding && (
         <AddItemModal
+          tenantId={tenant.id}
           onClose={() => setAdding(false)}
           onSaved={(text) => {
             setAdding(false)
@@ -294,6 +296,7 @@ export default function Inventory({ me }) {
       )}
       {adjusting && (
         <AdjustModal
+          tenantId={tenant.id}
           item={adjusting.item}
           initialType={adjusting.type}
           onClose={() => setAdjusting(null)}
@@ -338,7 +341,7 @@ function ModalHeader({ icon, title, subtitle, onClose }) {
   )
 }
 
-function AddItemModal({ onClose, onSaved }) {
+function AddItemModal({ onClose, onSaved, tenantId }) {
   const [name, setName] = useState('')
   const [unit, setUnit] = useState('kg')
   const [initial, setInitial] = useState('')
@@ -353,7 +356,7 @@ function AddItemModal({ onClose, onSaved }) {
     setBusy(true)
     const { data, error } = await supabase
       .from('ingredients')
-      .insert({ name: name.trim(), unit, low_threshold: Number(alert || 0) })
+      .insert({ tenant_id: tenantId, name: name.trim(), unit, low_threshold: Number(alert || 0) })
       .select('id')
       .single()
     if (error) {
@@ -362,6 +365,7 @@ function AddItemModal({ onClose, onSaved }) {
     }
     if (Number(initial) > 0) {
       const { error: stockError } = await supabase.from('stock_movements').insert({
+        tenant_id: tenantId,
         ingredient_id: data.id,
         movement_type: 'purchase',
         qty: Number(initial),
@@ -428,7 +432,7 @@ function AddItemModal({ onClose, onSaved }) {
   )
 }
 
-function AdjustModal({ item, initialType, onClose, onSaved }) {
+function AdjustModal({ item, initialType, onClose, onSaved, tenantId }) {
   const [type, setType] = useState(initialType)
   const [amount, setAmount] = useState('')
   const [reason, setReason] = useState('')
@@ -449,6 +453,7 @@ function AdjustModal({ item, initialType, onClose, onSaved }) {
     if (next < 0) return setError(`Not enough stock. Only ${fmtQty(current)} ${item.unit} left.`)
     setBusy(true)
     const { error } = await supabase.from('stock_movements').insert({
+      tenant_id: tenantId,
       ingredient_id: item.id,
       movement_type: type,
       qty: delta,

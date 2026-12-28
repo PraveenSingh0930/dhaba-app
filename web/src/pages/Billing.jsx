@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import Icon from '../components/Icon'
 import Receipt from '../components/Receipt'
-import { BRAND } from '../brand'
 import { rupees, rupeesShort } from '../lib/format'
 import { buildItemStock } from '../lib/stock'
 
@@ -12,7 +11,7 @@ const PAYMENTS = [
   { value: 'card', label: 'Card', icon: 'credit_card' },
 ]
 
-export default function Billing({ me }) {
+export default function Billing({ me, tenant }) {
   const [categories, setCategories] = useState([])
   const [items, setItems] = useState([])
   const [recipes, setRecipes] = useState([])
@@ -33,10 +32,10 @@ export default function Billing({ me }) {
 
   async function load() {
     const [c, m, r, i, u] = await Promise.all([
-      supabase.from('categories').select('id, name, sort_order').eq('is_active', true).order('sort_order').order('name'),
-      supabase.from('menu_items').select('id, name, price, tax_percent, unit, category_id').eq('is_active', true).order('name'),
-      supabase.from('recipes').select('menu_item_id, ingredient_id, qty, unit'),
-      supabase.from('ingredients').select('id, name, unit, current_qty').eq('is_active', true),
+      supabase.from('categories').select('id, name, sort_order').eq('tenant_id', tenant.id).eq('is_active', true).order('sort_order').order('name'),
+      supabase.from('menu_items').select('id, name, price, tax_percent, unit, category_id').eq('tenant_id', tenant.id).eq('is_active', true).order('name'),
+      supabase.from('recipes').select('menu_item_id, ingredient_id, qty, unit').eq('tenant_id', tenant.id),
+      supabase.from('ingredients').select('id, name, unit, current_qty').eq('tenant_id', tenant.id).eq('is_active', true),
       supabase.from('units').select('code, factor'),
     ])
     const err = c.error || m.error || r.error || i.error || u.error
@@ -108,6 +107,7 @@ export default function Billing({ me }) {
     if (orderType === 'dine_in' && !table.trim()) return setTableError('Enter the table number for dine-in.')
     setBusy(true)
     const { data, error } = await supabase.rpc('create_bill', {
+      p_tenant_id: tenant.id,
       p_lines: lines.map((l) => ({ menu_item_id: l.item.id, qty: l.qty })),
       p_order_type: orderType,
       p_table: table,
@@ -128,7 +128,7 @@ export default function Billing({ me }) {
   function shareWhatsApp() {
     if (!shown) return
     const text = [
-      BRAND.shop,
+      tenant.name,
       shown.billNo ? `Bill #${shown.billNo}` : 'Draft bill',
       ...shown.lines.map((l) => `${l.name} x${l.qty} = ${rupees(l.amount)}`),
       `Total: ${rupees(shown.total)}`,
@@ -379,7 +379,7 @@ export default function Billing({ me }) {
             </button>
           </div>
           {shown ? (
-            <Receipt {...shown} />
+            <Receipt {...shown} shop={tenant} />
           ) : (
             <div className="bg-surface-container-lowest p-space-md rounded-xl text-sm text-on-surface-variant text-center">
               Add items to see the receipt preview.

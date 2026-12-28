@@ -1,19 +1,15 @@
-import { useState } from 'react'
-import { useAuth } from './lib/auth'
 import { supabase } from './lib/supabase'
-import { canManageUsers } from './lib/permissions'
-import Shell from './components/Shell'
-import Login from './pages/Login'
-import Billing from './pages/Billing'
-import Orders from './pages/Orders'
-import Inventory from './pages/Inventory'
-import Dashboard from './pages/Dashboard'
-import Menu from './pages/Menu'
-import Users from './pages/Users'
+import { usePath, splitPath } from './lib/router'
+import Entry from './pages/Entry'
+import SuperAdmin from './pages/SuperAdmin'
+import ShopApp from './components/ShopApp'
 
+// /            shop entry: asks for the shop name
+// /super       platform owner console
+// /:shop       that shop's sign-in and app
+// /:shop/tab   a page inside the shop
 function App() {
-  const { session, profile, loading, signOut } = useAuth()
-  const [page, setPage] = useState('billing')
+  const path = usePath()
 
   if (!supabase) {
     return (
@@ -22,36 +18,11 @@ function App() {
       </main>
     )
   }
-  if (loading) return <main className="min-h-screen flex items-center justify-center">Loading...</main>
-  if (!session) return <Login />
-  if (!profile || !profile.is_active) {
-    return (
-      <main className="min-h-screen flex flex-col items-center justify-center gap-4 p-6">
-        <p className="text-on-surface-variant">This account is not active. Ask an admin to activate it.</p>
-        <button onClick={signOut} className="border rounded px-4 py-2">Sign out</button>
-      </main>
-    )
-  }
 
-  const tabs = [
-    { id: 'billing', label: 'New Bill' },
-    { id: 'orders', label: 'Orders' },
-    { id: 'inventory', label: 'Inventory' },
-    { id: 'dashboard', label: 'Dashboard' },
-    { id: 'menu', label: 'Menu' },
-    ...(canManageUsers(profile.role) ? [{ id: 'users', label: 'Users' }] : []),
-  ]
-
-  return (
-    <Shell profile={profile} tabs={tabs} page={page} onNavigate={setPage} onSignOut={signOut}>
-      {page === 'billing' && <Billing me={profile} />}
-      {page === 'orders' && <Orders me={profile} />}
-      {page === 'inventory' && <Inventory me={profile} />}
-      {page === 'dashboard' && <Dashboard onNavigate={setPage} />}
-      {page === 'menu' && <Menu me={profile} />}
-      {page === 'users' && canManageUsers(profile.role) && <Users me={profile} />}
-    </Shell>
-  )
+  const { first, second } = splitPath(path)
+  if (!first) return <Entry />
+  if (first === 'super') return <SuperAdmin />
+  return <ShopApp slug={first} page={second} />
 }
 
 export default App

@@ -4,7 +4,7 @@ import { BRAND } from '../brand'
 import Icon from '../components/Icon'
 
 // Password login only (no PIN, no Cashier/Owner tabs), as agreed.
-export default function Login() {
+export default function Login({ branding }) {
   const { signIn } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -27,11 +27,15 @@ export default function Login() {
         <div className="relative w-full max-w-md bg-surface-container-lowest rounded-xl shadow-xl p-8 sm:p-10 flex flex-col items-center">
           <div className="absolute -top-10 left-1/2 -translate-x-1/2 w-48 h-16 bg-primary/10 rounded-full blur-2xl pointer-events-none" />
           <div className="flex flex-col items-center text-center mb-8">
-            <div className="w-14 h-14 rounded-full bg-primary flex items-center justify-center shadow-md mb-3">
-              <Icon name="restaurant" filled className="text-on-primary text-3xl" />
-            </div>
-            <h1 className="font-headline-lg text-headline-lg text-on-surface tracking-tight">{BRAND.name}</h1>
-            <p className="font-body-md text-body-md text-on-surface-variant mt-1">{BRAND.tagline}</p>
+            {branding?.logo_url ? (
+              <img src={branding.logo_url} alt="" className="w-14 h-14 rounded-full object-cover shadow-md mb-3" />
+            ) : (
+              <div className="w-14 h-14 rounded-full bg-primary flex items-center justify-center shadow-md mb-3">
+                <Icon name="restaurant" filled className="text-on-primary text-3xl" />
+              </div>
+            )}
+            <h1 className="font-headline-lg text-headline-lg text-on-surface tracking-tight">{branding?.name}</h1>
+            <p className="font-body-md text-body-md text-on-surface-variant mt-1">{branding?.tagline}</p>
           </div>
 
           <form onSubmit={handleSubmit} className="w-full flex flex-col gap-5">
