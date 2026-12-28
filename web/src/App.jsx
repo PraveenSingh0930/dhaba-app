@@ -5,6 +5,7 @@ import { ROLE_LABELS, canManageUsers } from './lib/permissions'
 import Login from './pages/Login'
 import Users from './pages/Users'
 import Menu from './pages/Menu'
+import Inventory from './pages/Inventory'
 
 function App() {
   const { session, profile, loading, signOut } = useAuth()
@@ -31,6 +32,7 @@ function App() {
   const tabs = [
     { id: 'home', label: 'Home' },
     { id: 'menu', label: 'Menu' },
+    { id: 'inventory', label: 'Inventory' },
     ...(canManageUsers(profile.role) ? [{ id: 'users', label: 'Users' }] : []),
   ]
 
@@ -54,6 +56,7 @@ function App() {
       <main className="p-6">
         {page === 'users' && canManageUsers(profile.role) && <Users me={profile} />}
         {page === 'menu' && <Menu me={profile} />}
+        {page === 'inventory' && <Inventory me={profile} />}
         {page === 'home' && (
           <p className="text-gray-700">Welcome, {profile.full_name || 'there'}. Billing and inventory screens arrive in later phases.</p>
         )}
