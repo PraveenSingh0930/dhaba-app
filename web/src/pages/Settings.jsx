@@ -6,6 +6,8 @@ import SmartImage from '../components/SmartImage'
 import { useToastError } from '../lib/toast'
 import { t } from '../lib/i18n'
 import { MyTelegramAlerts, ShopTelegramChats } from '../components/TelegramSettings'
+import { featureOn } from '../lib/permissions'
+import ColourPicker, { DARK_PRESETS, LIGHT_PRESETS, lighten } from '../components/ColourPicker'
 
 const field = 'bg-surface-container-low rounded-lg px-space-md py-space-sm font-body-md text-body-md text-on-surface focus:outline-none w-full'
 const label = 'flex flex-col gap-1 font-label-md text-label-md text-on-surface-variant'
@@ -18,6 +20,7 @@ export default function Settings({ tenant, onSaved }) {
     address: tenant.address ?? '',
     gstin: tenant.gstin ?? '',
     primary_color: tenant.primary_color ?? '#8d4b00',
+    primary_color_dark: tenant.primary_color_dark ?? '',
     logo_url: tenant.logo_url ?? '',
   })
   const [busy, setBusy] = useState(false)
@@ -59,14 +62,25 @@ export default function Settings({ tenant, onSaved }) {
       p_address: form.address,
       p_gstin: form.gstin,
     })
+    if (saveError) {
+      setBusy(false)
+      return setError(saveError.message)
+    }
+    if (featureOn(tenant, 'theme')) {
+      const { error: darkError } = await supabase.rpc('update_tenant_dark_colour', { p_tenant: tenant.id, p_color: form.primary_color_dark || null })
+      if (darkError) {
+        setBusy(false)
+        return setError(darkError.message)
+      }
+    }
     setBusy(false)
-    if (saveError) return setError(saveError.message)
     onSaved({
       ...tenant,
       name: form.name.trim(),
       tagline: form.tagline.trim(),
       logo_url: form.logo_url || null,
       primary_color: form.primary_color,
+      primary_color_dark: form.primary_color_dark || null,
       address: form.address.trim(),
       gstin: form.gstin.trim(),
     })
@@ -83,9 +97,13 @@ export default function Settings({ tenant, onSaved }) {
       {message && <p className="text-sm text-success">{message}</p>}
 
       <form onSubmit={save} className="bg-surface-container-lowest rounded-xl shadow-sm p-space-lg grid gap-space-md sm:grid-cols-2">
+        <p className="sm:col-span-2 font-body-sm text-body-sm text-on-surface-variant flex items-center gap-2">
+          <Icon name="lock" className="text-[16px]" />
+          {t("Shop name and GSTIN are set by the platform owner. Contact them to change these.")}
+        </p>
         <label className={`${label} sm:col-span-2`}>
           {t("Shop name")}
-          <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={field} />
+          <input required readOnly value={form.name} className={`${field} opacity-70 cursor-not-allowed`} />
         </label>
         <label className={`${label} sm:col-span-2`}>
           {t("Tagline")}
@@ -97,13 +115,14 @@ export default function Settings({ tenant, onSaved }) {
         </label>
         <label className={label}>
           GSTIN (leave blank to hide)
-          <input value={form.gstin} onChange={(e) => setForm({ ...form, gstin: e.target.value })} className={field} />
+          <input readOnly value={form.gstin} className={`${field} opacity-70 cursor-not-allowed`} />
         </label>
-        <label className={label}>
-          {t("Brand colour")}
-          <input type="color" value={form.primary_color} onChange={(e) => setForm({ ...form, primary_color: e.target.value })}
-            className="h-11 w-full rounded-lg bg-surface-container-low p-1" />
-        </label>
+        {featureOn(tenant, 'theme') && (
+          <div className="sm:col-span-2 grid gap-space-md sm:grid-cols-2">
+            <ColourPicker label={t("Brand colour (light mode)")} value={form.primary_color} presets={LIGHT_PRESETS} onChange={(c) => setForm({ ...form, primary_color: c })} />
+            <ColourPicker label={t("Brand colour (dark mode)")} value={form.primary_color_dark} fallback={lighten(form.primary_color)} presets={DARK_PRESETS} allowAuto onChange={(c) => setForm({ ...form, primary_color_dark: c })} />
+          </div>
+        )}
 
         <div className="sm:col-span-2 flex items-center gap-space-md">
           {form.logo_url ? (
@@ -131,8 +150,12 @@ export default function Settings({ tenant, onSaved }) {
         </div>
       </form>
     </section>
-    <MyTelegramAlerts tenant={tenant} isAdmin />
-    <ShopTelegramChats tenant={tenant} />
+    {featureOn(tenant, 'telegram') && (
+      <>
+        <MyTelegramAlerts tenant={tenant} isAdmin />
+        <ShopTelegramChats tenant={tenant} />
+      </>
+    )}
     </div>
   )
 }

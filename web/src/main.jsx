@@ -6,6 +6,9 @@ import { AuthProvider } from './lib/auth'
 import { ToastProvider } from './lib/toast'
 import { ConfirmProvider } from './lib/confirm'
 import { I18nProvider } from './lib/i18n'
+import { initTheme } from './lib/theme'
+
+initTheme()
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>

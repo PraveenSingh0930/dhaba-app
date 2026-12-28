@@ -37,10 +37,23 @@ const isDark = (hex) => {
 }
 const readable = (hex) => (isDark(hex) ? '#ffffff' : '#1f1400')
 
-export function applyTheme(color) {
-  if (!color || !/^#[0-9a-fA-F]{6}$/.test(color)) return
+let brandColours = null
+
+const isHex = (c) => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c)
+
+// Brand colours for light and dark mode. A shop can set both; a missing dark colour is worked out from the light one.
+export function applyTheme({ light, dark } = {}) {
+  if (!isHex(light)) return
+  brandColours = { light, dark }
+  const darkMode = document.documentElement.dataset.theme === 'dark'
+  const values = darkMode ? darkValues(isHex(dark) ? dark : mix(light, '#ffffff', 0.3)) : lightValues(light)
+  const style = document.documentElement.style
+  Object.entries(values).forEach(([name, value]) => style.setProperty(name, value))
+}
+
+function lightValues(color) {
   const container = mix(color, '#000000', 0.2)
-  const values = {
+  return {
     '--color-primary': color,
     '--color-primary-container': container,
     '--color-primary-fixed': mix(color, '#ffffff', 0.8),
@@ -54,11 +67,33 @@ export function applyTheme(color) {
     '--color-brand-tint': mix(color, '#ffffff', 0.93),
     '--color-brand-accent': color,
   }
-  const style = document.documentElement.style
-  Object.entries(values).forEach(([name, value]) => style.setProperty(name, value))
 }
 
+function darkValues(color) {
+  const container = mix(color, '#000000', 0.3)
+  return {
+    '--color-primary': color,
+    '--color-primary-container': container,
+    '--color-primary-fixed': mix(color, '#000000', 0.6),
+    '--color-primary-fixed-dim': mix(color, '#000000', 0.45),
+    '--color-on-primary': readable(color),
+    '--color-on-primary-container': readable(container),
+    '--color-surface-tint': color,
+    '--color-brand': color,
+    '--color-brand-strong': mix(color, '#ffffff', 0.5),
+    '--color-brand-soft': mix(color, '#000000', 0.6),
+    '--color-brand-tint': mix(color, '#000000', 0.8),
+    '--color-brand-accent': color,
+  }
+}
+
+// Re-derive the brand shades when light or dark mode changes
+window.addEventListener('themechange', () => {
+  if (brandColours) applyTheme(brandColours)
+})
+
 export function resetTheme() {
+  brandColours = null
   const style = document.documentElement.style
   THEME_VARS.forEach((name) => style.removeProperty(name))
 }

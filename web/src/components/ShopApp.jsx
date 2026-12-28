@@ -3,7 +3,8 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
 import { navigate } from '../lib/router'
 import { fetchBranding, applyTheme, resetTheme, setTabIcon } from '../lib/tenant'
-import { canManageUsers, canSeeIncome, canSeeReports } from '../lib/permissions'
+import { canManageUsers, canSeeIncome, canSeeReports, featureOn } from '../lib/permissions'
+import { setDarkAllowed } from '../lib/theme'
 import Shell from './Shell'
 import Icon from './Icon'
 import Spinner from './Spinner'
@@ -21,6 +22,9 @@ import Udhaar from '../pages/Udhaar'
 import { t } from '../lib/i18n'
 
 const PAGES = ['billing', 'orders', 'udhaar', 'inventory', 'dashboard', 'menu', 'reports', 'users', 'settings']
+const SHOP_COLUMNS = 'id, slug, name, tagline, logo_url, primary_color, primary_color_dark, is_active, address, gstin, features'
+// Fields that can change from the super admin console or the shop's Settings
+const SHOP_KEYS = ['name', 'tagline', 'logo_url', 'primary_color', 'primary_color_dark', 'is_active', 'address', 'gstin', 'features']
 
 function Message({ title, children, action }) {
   return (
@@ -57,10 +61,17 @@ export default function ShopApp({ slug, page }) {
     setTabIcon(branding?.logo_url || '/favicon.svg')
   }, [branding])
 
+  // Light/dark mode is a super admin switch per shop
   useEffect(() => {
-    if (branding?.primary_color) applyTheme(branding.primary_color)
+    if (!shop) return
+    setDarkAllowed(featureOn(shop, 'darkmode'))
+    return () => setDarkAllowed(true)
+  }, [shop])
+
+  useEffect(() => {
+    if (branding?.primary_color) applyTheme({ light: branding.primary_color, dark: shop?.primary_color_dark })
     return () => resetTheme()
-  }, [branding])
+  }, [branding, shop?.primary_color_dark])
 
   // Changing shop starts again from the loader
   useEffect(() => {
@@ -80,7 +91,7 @@ export default function ShopApp({ slug, page }) {
     setShopState((s) => (s === 'ok' ? s : 'loading'))
     supabase
       .from('tenants')
-      .select('id, slug, name, tagline, logo_url, primary_color, is_active, address, gstin')
+      .select(SHOP_COLUMNS)
       .eq('slug', slug)
       .maybeSingle()
       .then(({ data }) => {
@@ -98,6 +109,44 @@ export default function ShopApp({ slug, page }) {
       cancelled = true
     }
   }, [session?.user?.id, profile?.id, slug])
+
+  // Feature switches, colours and name set by the platform owner reach the open tab straight away.
+  // Realtime pushes the change; re-reading on focus covers a dropped connection.
+  useEffect(() => {
+    if (!shop?.id) return
+    // Compares with the current state, not this effect's first copy, so later changes are caught
+    const differs = (a, row) => SHOP_KEYS.some((k) => JSON.stringify(a?.[k]) !== JSON.stringify(row[k]))
+    const applyRow = (row) => {
+      setShop((s) => (s && s.id === row.id && differs(s, row) ? { ...s, ...row } : s))
+      setBranding((b) => (b && differs(b, row) ? { ...b, ...row } : b))
+    }
+    const refresh = () => {
+      supabase
+        .from('tenants')
+        .select(SHOP_COLUMNS)
+        .eq('id', shop.id)
+        .maybeSingle()
+        .then(({ data }) => data && applyRow(data))
+    }
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refresh()
+    }
+    const channel = supabase
+      .channel(`tenant-${shop.id}`)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'tenants', filter: `id=eq.${shop.id}` }, (payload) => applyRow(payload.new))
+      .subscribe()
+    // Fallback in case the live connection drops: re-read every 30 seconds, so a suspension
+    // still appears within half a minute
+    const poll = setInterval(refresh, 30000)
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      supabase.removeChannel(channel)
+      clearInterval(poll)
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [shop?.id])
 
   if (loading || branding === undefined) return <ScreenLoader label={t("Opening shop...")} />
 
@@ -168,11 +217,11 @@ export default function ShopApp({ slug, page }) {
   const tabs = [
     { id: 'billing', label: t("New Bill") },
     { id: 'orders', label: t("Orders") },
-    { id: 'udhaar', label: t("Udhaar") },
+    ...(featureOn(shop, 'udhaar') ? [{ id: 'udhaar', label: t("Udhaar") }] : []),
     { id: 'inventory', label: t("Inventory") },
     ...(canSeeIncome(me.role) ? [{ id: 'dashboard', label: t("Dashboard") }] : []),
     { id: 'menu', label: t("Menu") },
-    ...(canSeeReports(me.role) ? [{ id: 'reports', label: t("Reports") }] : []),
+    ...(canSeeReports(me.role) && featureOn(shop, 'reports') ? [{ id: 'reports', label: t("Reports") }] : []),
     ...(canManageUsers(me.role) ? [{ id: 'users', label: t("Users") }, { id: 'settings', label: t("Settings") }] : []),
   ]
   const tabIds = tabs.map((tab) => tab.id)

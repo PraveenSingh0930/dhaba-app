@@ -6,8 +6,11 @@ import Spinner from '../components/Spinner'
 import { navigate, RESERVED_SLUGS } from '../lib/router'
 import { manageUsers } from '../lib/users'
 import { rupeesShort, dateTime, downloadCsv } from '../lib/format'
+import { exportShopBackup } from '../lib/backup'
+import ThemeToggle from '../components/ThemeToggle'
+import ColourPicker, { DARK_PRESETS, LIGHT_PRESETS, lighten } from '../components/ColourPicker'
 import Login from './Login'
-import { PageSkeleton, ScreenLoader } from '../components/Skeleton'
+import { ScreenLoader, Skeleton, SkeletonRows } from '../components/Skeleton'
 import { useToastError } from '../lib/toast'
 import { t } from '../lib/i18n'
 
@@ -20,8 +23,16 @@ const btn =
   'inline-flex items-center justify-center gap-2 px-space-md py-2 rounded-lg font-label-lg text-label-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
 const btnPrimary = `${btn} bg-primary text-on-primary hover:bg-primary-container`
 const btnGhost = `${btn} bg-surface-container text-on-surface hover:bg-surface-container-high`
-const btnDanger = `${btn} text-error hover:bg-error-container`
-const panel = 'bg-surface-container-lowest rounded-xl shadow-sm p-space-lg'
+const btnHero = `${btn} bg-white/15 text-on-primary hover:bg-white/25`
+const panel = 'bg-surface-container-lowest rounded-2xl shadow-sm p-space-lg'
+
+const FEATURES = [
+  ['udhaar', 'Udhaar'],
+  ['telegram', 'Telegram alerts'],
+  ['reports', 'Reports'],
+  ['theme', 'Theme colour (shop can change)'],
+  ['darkmode', 'Light and dark mode toggle'],
+]
 
 const ACTION_LABELS = {
   user_created: 'Staff added',
@@ -38,6 +49,21 @@ const CLEAR_OPTIONS = [
   { id: 'menu', label: 'Menu items and categories', note: 'Also clears recipes. Old bills keep their dish names.' },
   { id: 'bills', label: 'Bills and orders', note: 'Removes all sales history for this shop.' },
   { id: 'users', label: 'Staff logins', note: 'Deletes every staff account of this shop. The platform owner is kept.' },
+]
+
+const TABS = [
+  { id: 'overview', label: 'Overview', icon: 'dashboard' },
+  { id: 'shops', label: 'Shops', icon: 'storefront' },
+  { id: 'notices', label: 'Notices', icon: 'campaign' },
+  { id: 'telegram', label: 'Telegram', icon: 'send' },
+  { id: 'activity', label: 'Activity', icon: 'history' },
+]
+
+const SHOP_FILTERS = [
+  { id: 'all', label: 'All' },
+  { id: 'active', label: 'Active' },
+  { id: 'suspended', label: 'Suspended' },
+  { id: 'quiet', label: 'No sales (7d)' },
 ]
 
 // Platform owner only
@@ -60,8 +86,11 @@ export default function SuperAdmin() {
 }
 
 function Console({ profile, onSignOut, signingOut }) {
+  const [telegram, setTelegram] = useState({ health: null, shops: [] })
+  const [notices, setNotices] = useState([])
   const [shops, setShops] = useState([])
   const [audit, setAudit] = useState([])
+  const [tab, setTab] = useState('overview')
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('all')
   const [logShop, setLogShop] = useState('all')
@@ -70,8 +99,34 @@ function Console({ profile, onSignOut, signingOut }) {
   const [togglingId, setTogglingId] = useState(null)
   const [modal, setModal] = useState(null) // 'create' | { type: 'edit' | 'clear', shop }
   const [ready, setReady] = useState(false)
+  const [platformReady, setPlatformReady] = useState(false) // telegram status and notices
+
+  // Notices, Telegram status and per-shop Telegram details
+  async function loadPlatform() {
+    const [tg, health, notes] = await Promise.all([
+      supabase.rpc('platform_telegram_overview'),
+      supabase.functions.invoke('telegram-health'),
+      supabase.from('platform_notices').select('id, kind, title, message, tenant_id, starts_at, ends_at').order('created_at', { ascending: false }).limit(20),
+    ])
+    setTelegram({
+      shops: tg.error ? [] : tg.data,
+      health: health.error ? { error: t('Could not load the bot status. Check the telegram-health function.') } : health.data,
+    })
+    setNotices(notes.error ? [] : notes.data)
+  }
+
+  async function backupShop(shop) {
+    setError('')
+    try {
+      await exportShopBackup(shop)
+      setMessage(t("Backup downloaded for {name}.", { name: shop.name }))
+    } catch (backupError) {
+      setError(backupError.message)
+    }
+  }
 
   async function load() {
+    loadPlatform().catch(() => {}).finally(() => setPlatformReady(true))
     const [overview, log] = await Promise.all([
       supabase.rpc('tenant_overview'),
       supabase.from('platform_audit').select('action, detail, tenant_id, created_at').order('created_at', { ascending: false }).limit(60),
@@ -115,6 +170,9 @@ function Console({ profile, onSignOut, signingOut }) {
     return items
   }, [shops])
 
+  const topShops = useMemo(() => [...shops].sort((a, b) => b.revenue - a.revenue).slice(0, 5), [shops])
+  const liveNotices = notices.filter((n) => noticeState(n) === 'Live').length
+
   const visibleShops = useMemo(() => {
     const q = search.trim().toLowerCase()
     return shops.filter((s) => {
@@ -155,166 +213,256 @@ function Console({ profile, onSignOut, signingOut }) {
     load()
   }
 
-  if (!ready) return <main className="min-h-screen bg-surface"><div className="max-w-7xl mx-auto w-full p-gutter"><PageSkeleton variant="cards" /></div></main>
+  if (!ready) return <ConsoleSkeleton />
+
+
+  const badge = { overview: attention.length, notices: liveNotices }
+
   return (
-    <main className="min-h-screen bg-surface">
+    <main className="min-h-screen bg-surface pb-space-xl">
       <div className="max-w-7xl mx-auto w-full p-gutter flex flex-col gap-space-lg">
-        {/* Header */}
-        <header className="flex flex-wrap items-center justify-between gap-space-md">
-          <div className="flex items-center gap-space-md">
-            <img src="/dhabapos-wordmark.svg" alt="DhabaPOS" className="h-12 w-auto" />
-            <div>
-              <h1 className="font-headline-lg text-headline-lg text-on-surface tracking-tight">{t("Platform console")}</h1>
-              <p className="font-body-sm text-body-sm text-on-surface-variant">Signed in as {profile.full_name || t("Platform owner")}</p>
+        {/* Hero */}
+        <header className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-primary to-primary-container text-on-primary p-space-lg shadow-md">
+          <span className="pointer-events-none absolute -right-16 -top-16 w-64 h-64 rounded-full bg-white/10" />
+          <span className="pointer-events-none absolute -right-4 bottom-[-4rem] w-40 h-40 rounded-full bg-white/10" />
+          <div className="relative flex flex-wrap items-center justify-between gap-space-md">
+            <div className="flex items-center gap-space-md min-w-0">
+              <span className="shrink-0 rounded-2xl bg-white p-2.5 shadow-sm">
+                <img src="/dhabapos-wordmark.svg" alt="DhabaPOS" className="h-7 w-auto" />
+              </span>
+              <div className="min-w-0">
+                <p className="font-label-sm text-label-sm uppercase tracking-widest opacity-80">{t("Platform console")}</p>
+                <h1 className="font-headline-lg text-headline-lg tracking-tight">{t("Hello, {name}", { name: profile.full_name || t("Platform owner") })}</h1>
+              </div>
             </div>
-          </div>
-          <div className="flex flex-wrap gap-space-sm">
-            <button onClick={exportShops} className={btnGhost}>
-              <Icon name="download" className="text-[18px]" /> Export
-            </button>
-            <button onClick={() => navigate('/')} className={btnGhost}>
-              <Icon name="storefront" className="text-[18px]" /> Shop entry
-            </button>
-            <button onClick={() => setModal('create')} className={btnPrimary}>
-              <Icon name="add" className="text-[18px]" /> New shop
-            </button>
-            <button onClick={onSignOut} disabled={signingOut} className={btnGhost}>
-              {signingOut ? <Spinner /> : <Icon name="logout" className="text-[18px]" />} Sign out
-            </button>
+            <div className="flex flex-wrap gap-space-sm">
+              <ThemeToggle className="bg-white/15 text-on-primary hover:bg-white/25" />
+              <button onClick={exportShops} className={btnHero}>
+                <Icon name="download" className="text-[18px]" /> Export
+              </button>
+              <button onClick={() => navigate('/')} className={btnHero}>
+                <Icon name="storefront" className="text-[18px]" /> Shop entry
+              </button>
+              <button onClick={() => setModal('create')} className={`${btn} bg-white text-primary hover:bg-white/90`}>
+                <Icon name="add" className="text-[18px]" /> New shop
+              </button>
+              <button onClick={onSignOut} disabled={signingOut} className={btnHero}>
+                {signingOut ? <Spinner /> : <Icon name="logout" className="text-[18px]" />} Sign out
+              </button>
+            </div>
           </div>
         </header>
 
         {message && (
-          <div className="flex items-center justify-between gap-space-md rounded-lg bg-tertiary-fixed/40 text-on-tertiary-fixed px-space-md py-space-sm">
-            <span className="font-label-md text-label-md">{message}</span>
+          <div className="flex items-center justify-between gap-space-md rounded-xl bg-tertiary-fixed/50 text-on-tertiary-fixed px-space-md py-space-sm">
+            <span className="font-label-md text-label-md flex items-center gap-2">
+              <Icon name="check_circle" className="text-[18px]" /> {message}
+            </span>
             <button onClick={() => setMessage('')} className="p-1 rounded hover:bg-black/5" aria-label={t("Dismiss")}>
               <Icon name="close" className="text-[18px]" />
             </button>
           </div>
         )}
 
-        {/* Key numbers */}
-        <section className="grid grid-cols-2 lg:grid-cols-4 gap-space-md">
-          <Kpi icon="storefront" label={t("Active shops")} value={t("{active} of {total}", { active: totals.active, total: totals.total })} sub={t("shops live")} tone="primary" />
-          <Kpi icon="groups" label={t("Staff accounts")} value={totals.staff} sub={t("across all shops")} tone="secondary" />
-          <Kpi icon="receipt_long" label={t("Bills (7 days)")} value={totals.bills} sub={t("all shops")} tone="tertiary" />
-          <Kpi icon="payments" label={t("Revenue (7 days)")} value={rupeesShort(totals.revenue)} sub={t("all shops")} tone="primary" />
-        </section>
+        {/* Tabs */}
+        <nav className="sticky top-0 z-20 bg-surface/90 backdrop-blur py-space-sm">
+          <div className="flex gap-space-xs overflow-x-auto">
+            {TABS.map((tb) => {
+              const active = tab === tb.id
+              return (
+                <button
+                  key={tb.id}
+                  onClick={() => setTab(tb.id)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`inline-flex items-center gap-2 px-space-md py-2 rounded-full font-label-lg text-label-lg whitespace-nowrap transition-colors ${active ? 'bg-primary text-on-primary shadow-sm' : 'text-on-surface-variant hover:bg-surface-container'}`}
+                >
+                  <Icon name={tb.icon} className="text-[18px]" />
+                  {t(tb.label)}
+                  {badge[tb.id] > 0 && (
+                    <span className={`min-w-5 h-5 px-1.5 rounded-full text-[11px] flex items-center justify-center ${active ? 'bg-white/25' : 'bg-error-container text-on-error-container'}`}>
+                      {badge[tb.id]}
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+        </nav>
 
-        {/* Needs attention */}
-        {attention.length > 0 && (
-          <section className="rounded-xl bg-primary-fixed/40 p-space-lg flex flex-col gap-space-sm">
-            <h2 className="font-headline-sm text-headline-sm text-on-surface flex items-center gap-2">
-              <Icon name="priority_high" className="text-primary text-[20px]" /> Needs attention
-            </h2>
-            <ul className="flex flex-col gap-1">
-              {attention.slice(0, 6).map((a) => (
-                <li key={a.shop.id + a.text} className="flex flex-wrap items-center justify-between gap-space-sm font-body-md text-body-md text-on-surface">
-                  <span>
-                    <strong>{a.shop.name}</strong> · {a.text}
-                  </span>
-                  <button onClick={() => setModal({ type: 'edit', shop: a.shop })} className="font-label-md text-label-md text-primary hover:underline">
-                    {t("Review")}
-                  </button>
+        <div key={tab} className="page-enter flex flex-col gap-space-lg">
+        {tab === 'overview' && (
+          <>
+            {/* Key numbers */}
+            <section className="grid grid-cols-2 xl:grid-cols-4 gap-space-md">
+              <Kpi icon="storefront" label={t("Active shops")} value={t("{active} of {total}", { active: totals.active, total: totals.total })} sub={t("shops live")} tone="primary" />
+              <Kpi icon="groups" label={t("Staff accounts")} value={totals.staff} sub={t("across all shops")} tone="secondary" />
+              <Kpi icon="receipt_long" label={t("Bills (7 days)")} value={totals.bills} sub={t("all shops")} tone="tertiary" />
+              <Kpi icon="payments" label={t("Revenue (7 days)")} value={rupeesShort(totals.revenue)} sub={t("all shops")} tone="primary" />
+            </section>
+
+            {/* Platform status */}
+            <section className="grid gap-space-md sm:grid-cols-2">
+              <StatusTile
+                icon="send"
+                label={t("Telegram bot")}
+                value={!platformReady ? null : telegram.health?.error ? t("Unavailable") : !telegram.health ? t("Checking...") : telegram.health.webhook_set ? t("Working") : t("Not set")}
+                tone={telegram.health?.webhook_set ? 'ok' : telegram.health?.error ? 'bad' : 'wait'}
+                onOpen={() => setTab('telegram')}
+              />
+              <StatusTile
+                icon="campaign"
+                label={t("Live notices")}
+                value={!platformReady ? null : liveNotices === 0 ? t("None") : t("{n} live", { n: liveNotices })}
+                tone={liveNotices > 0 ? 'ok' : 'wait'}
+                onOpen={() => setTab('notices')}
+              />
+            </section>
+
+            <section className="grid gap-space-lg lg:grid-cols-5">
+              {/* Needs attention */}
+              <div className={`${panel} lg:col-span-3 flex flex-col gap-space-md`}>
+                <SectionHeader icon="priority_high" title={t("Needs attention")} subtitle={attention.length ? t("{n} items to check", { n: attention.length }) : t("Nothing needs attention")} />
+                {attention.length === 0 ? (
+                  <div className="flex items-center gap-2 rounded-xl bg-tertiary-fixed/40 text-on-tertiary-fixed px-space-md py-space-md font-body-md">
+                    <Icon name="check_circle" className="text-[20px]" /> {t("All shops look healthy.")}
+                  </div>
+                ) : (
+                  <ul className="flex flex-col gap-space-xs">
+                    {attention.slice(0, 8).map((a) => (
+                      <li key={a.shop.id + a.text} className="flex flex-wrap items-center justify-between gap-space-sm rounded-xl bg-surface-container-low px-space-md py-space-sm">
+                        <div className="flex items-center gap-space-sm min-w-0">
+                          <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${a.shop.is_active ? 'bg-primary' : 'bg-error'}`} />
+                          <p className="font-body-md text-body-md text-on-surface min-w-0">
+                            <strong>{a.shop.name}</strong> <span className="text-on-surface-variant">· {a.text}</span>
+                          </p>
+                        </div>
+                        <button onClick={() => setModal({ type: 'edit', shop: a.shop })} className={`${btnGhost} !py-1 !px-3`}>
+                          {t("Review")}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              {/* Top shops */}
+              <div className={`${panel} lg:col-span-2 flex flex-col gap-space-md`}>
+                <SectionHeader icon="leaderboard" title={t("Top shops by revenue")} subtitle={t("Last 7 days")} />
+                {topShops.length === 0 ? (
+                  <p className="text-on-surface-variant">{t("No shops yet.")}</p>
+                ) : (
+                  <ol className="flex flex-col gap-space-md">
+                    {topShops.map((s, i) => {
+                      const max = Math.max(1, topShops[0].revenue)
+                      return (
+                        <li key={s.id} className="flex flex-col gap-1">
+                          <div className="flex items-center justify-between gap-space-sm font-body-md text-body-md text-on-surface">
+                            <span className="min-w-0 truncate"><span className="text-on-surface-variant mr-2">{i + 1}</span>{s.name}</span>
+                            <span className="font-label-lg text-label-lg shrink-0">{rupeesShort(s.revenue)}</span>
+                          </div>
+                          <div className="h-2 rounded-full bg-surface-container-high overflow-hidden">
+                            <div className="h-full rounded-full bg-gradient-to-r from-primary to-primary-container" style={{ width: `${(s.revenue / max) * 100}%` }} />
+                          </div>
+                        </li>
+                      )
+                    })}
+                  </ol>
+                )}
+              </div>
+            </section>
+          </>
+        )}
+
+        {tab === 'shops' && (
+          <section className="flex flex-col gap-space-md">
+            <div className="flex flex-wrap items-center justify-between gap-space-md">
+              <div className="flex items-center gap-space-sm">
+                <h2 className="font-headline-md text-headline-md text-on-surface">{t("Shops")}</h2>
+                <span className="px-2.5 py-0.5 rounded-full bg-surface-container-high font-label-md text-label-md text-on-surface-variant">{visibleShops.length}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-space-sm">
+                <div className="relative">
+                  <Icon name="search" className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-[18px]" />
+                  <input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder={t("Search shops")}
+                    className="bg-surface-container-lowest rounded-full pl-9 pr-4 py-2 font-body-md text-body-md w-60 shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  />
+                </div>
+                <div className="inline-flex p-1 bg-surface-container-low rounded-full gap-1">
+                  {SHOP_FILTERS.map((f) => (
+                    <button
+                      key={f.id}
+                      onClick={() => setFilter(f.id)}
+                      aria-pressed={filter === f.id}
+                      className={`px-3 py-1.5 rounded-full font-label-md text-label-md transition-colors ${filter === f.id ? 'bg-surface-container-lowest text-on-surface shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}`}
+                    >
+                      {t(f.label)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {visibleShops.length === 0 ? (
+              <div className={`${panel} text-center text-on-surface-variant`}>
+                {shops.length === 0 ? t("No shops yet. Create the first one with New shop.") : t("No shops match these filters.")}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-space-md">
+                {visibleShops.map((s) => (
+                  <ShopCard
+                    key={s.id}
+                    shop={s}
+                    toggling={togglingId === s.id}
+                    disabled={togglingId !== null}
+                    onOpen={() => navigate(`/${s.slug}`)}
+                    onEdit={() => setModal({ type: 'edit', shop: s })}
+                    onToggle={() => toggleShop(s)}
+                    onClear={() => setModal({ type: 'clear', shop: s })}
+                    onBackup={() => backupShop(s)}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {tab === 'notices' && <NoticesPanel shops={shops} notices={notices} loading={!platformReady} onDone={afterChange} />}
+
+        {tab === 'telegram' && <TelegramPanel health={telegram.health} rows={telegram.shops} loading={!platformReady} />}
+
+        {tab === 'activity' && (
+          <section className={`${panel} flex flex-col gap-space-md`}>
+            <SectionHeader icon="history" title={t("Activity")} subtitle={t("Recent changes across the platform")}>
+              <select value={logShop} onChange={(e) => setLogShop(e.target.value)} className="bg-surface-container-low rounded-lg px-space-md py-2 font-body-md text-body-md">
+                <option value="all">{t("All shops")}</option>
+                {shops.map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </select>
+            </SectionHeader>
+            {visibleAudit.length === 0 && <p className="text-on-surface-variant">{t("Nothing logged yet.")}</p>}
+            <ul className="flex flex-col divide-y divide-surface-container">
+              {visibleAudit.map((a, i) => (
+                <li key={i} className="py-space-sm flex flex-wrap items-center justify-between gap-space-sm">
+                  <div className="flex items-center gap-space-sm min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-primary-fixed/60 flex items-center justify-center shrink-0">
+                      <Icon name={a.action.includes('clear') ? 'delete_sweep' : a.action.includes('password') ? 'key' : 'history'} className="text-[18px] text-primary" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="font-label-md text-label-md text-on-surface">{t(ACTION_LABELS[a.action]) || a.action.replaceAll('_', ' ')}</p>
+                      <p className="font-body-sm text-body-sm text-on-surface-variant truncate">{a.tenant_id ? shopName(a.tenant_id) : t("Platform")}</p>
+                    </div>
+                  </div>
+                  <span className="font-label-sm text-label-sm text-on-surface-variant">{dateTime(a.created_at)}</span>
                 </li>
               ))}
             </ul>
           </section>
         )}
-
-        {/* Shops */}
-        <section className="flex flex-col gap-space-md">
-          <div className="flex flex-wrap items-center justify-between gap-space-md">
-            <h2 className="font-headline-md text-headline-md text-on-surface">{t("Shops")}</h2>
-            <div className="flex flex-wrap items-center gap-space-sm">
-              <div className="relative">
-                <Icon name="search" className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-[18px]" />
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder={t("Search shops")}
-                  className="bg-surface-container-lowest rounded-lg pl-9 pr-3 py-2 font-body-md text-body-md w-56 shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
-                />
-              </div>
-              <div className="inline-flex p-1 bg-surface-container-low rounded-lg gap-1">
-                {[
-                  { id: 'all', label: t("All") },
-                  { id: 'active', label: t("Active") },
-                  { id: 'quiet', label: t("No sales") },
-                  { id: 'suspended', label: t("Suspended") },
-                ].map((f) => (
-                  <button
-                    key={f.id}
-                    onClick={() => setFilter(f.id)}
-                    className={`px-3 py-1.5 rounded-md font-label-md text-label-md transition-colors ${
-                      filter === f.id ? 'bg-surface-container-lowest text-on-surface shadow-sm' : 'text-on-surface-variant hover:text-on-surface'
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {visibleShops.length === 0 ? (
-            <div className={`${panel} text-center text-on-surface-variant`}>
-              {shops.length === 0 ? t("No shops yet. Create the first one with New shop.") : t("No shops match these filters.")}
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-space-md">
-              {visibleShops.map((s) => (
-                <ShopCard
-                  key={s.id}
-                  shop={s}
-                  toggling={togglingId === s.id}
-                  disabled={togglingId !== null}
-                  onOpen={() => navigate(`/${s.slug}`)}
-                  onEdit={() => setModal({ type: 'edit', shop: s })}
-                  onToggle={() => toggleShop(s)}
-                  onClear={() => setModal({ type: 'clear', shop: s })}
-                />
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* Activity */}
-        <section className={`${panel} flex flex-col gap-space-md`}>
-          <div className="flex flex-wrap items-center justify-between gap-space-md">
-            <div>
-              <h2 className="font-headline-sm text-headline-sm text-on-surface">{t("Activity")}</h2>
-              <p className="font-body-sm text-body-sm text-on-surface-variant">{t("Recent changes across the platform")}</p>
-            </div>
-            <select
-              value={logShop}
-              onChange={(e) => setLogShop(e.target.value)}
-              className="bg-surface-container-low rounded-lg px-space-md py-2 font-body-md text-body-md"
-            >
-              <option value="all">{t("All shops")}</option>
-              {shops.map((s) => (
-                <option key={s.id} value={s.id}>{s.name}</option>
-              ))}
-            </select>
-          </div>
-          {visibleAudit.length === 0 && <p className="text-on-surface-variant">{t("Nothing logged yet.")}</p>}
-          <ul className="flex flex-col divide-y divide-surface-container">
-            {visibleAudit.map((a, i) => (
-              <li key={i} className="py-space-sm flex flex-wrap items-center justify-between gap-space-sm">
-                <div className="flex items-center gap-space-sm min-w-0">
-                  <span className="w-8 h-8 rounded-lg bg-surface-container-low flex items-center justify-center shrink-0">
-                    <Icon name={a.action.includes('clear') ? 'delete_sweep' : a.action.includes('password') ? 'key' : 'history'} className="text-[18px] text-primary" />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="font-label-md text-label-md text-on-surface">{t(ACTION_LABELS[a.action]) || a.action.replaceAll('_', ' ')}</p>
-                    <p className="font-body-sm text-body-sm text-on-surface-variant truncate">{a.tenant_id ? shopName(a.tenant_id) : t("Platform")}</p>
-                  </div>
-                </div>
-                <span className="font-label-sm text-label-sm text-on-surface-variant">{dateTime(a.created_at)}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
+        </div>
       </div>
 
       {modal === 'create' && <CreateShopDialog onClose={() => setModal(null)} onCreated={afterChange} />}
@@ -324,79 +472,375 @@ function Console({ profile, onSignOut, signingOut }) {
   )
 }
 
+// Shape of the console while its first data loads: header, tabs, key numbers and a panel
+function ConsoleSkeleton() {
+  return (
+    <main className="min-h-screen bg-surface pb-space-xl" role="status" aria-label={t("Loading the console...")}>
+      <div className="max-w-7xl mx-auto w-full p-gutter flex flex-col gap-space-lg">
+        <div className="rounded-3xl bg-surface-container-low p-space-lg flex flex-wrap items-center justify-between gap-space-md">
+          <div className="flex items-center gap-space-md">
+            <Skeleton className="h-14 w-14 rounded-2xl" />
+            <div className="flex flex-col gap-2">
+              <Skeleton className="h-5 w-40" />
+              <Skeleton className="h-3 w-56" />
+            </div>
+          </div>
+          <div className="flex gap-space-sm">
+            <Skeleton className="h-10 w-24 rounded-full" />
+            <Skeleton className="h-10 w-24 rounded-full" />
+          </div>
+        </div>
+        <div className="flex gap-space-xs overflow-hidden">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <Skeleton key={i} className="h-9 w-28 shrink-0 rounded-full" />
+          ))}
+        </div>
+        <section className="grid grid-cols-2 xl:grid-cols-4 gap-space-md">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="rounded-2xl bg-surface-container-lowest shadow-sm p-space-md flex flex-col gap-space-sm">
+              <Skeleton className="h-9 w-9 rounded-xl" />
+              <Skeleton className="h-3 w-1/2" />
+              <Skeleton className="h-6 w-2/3" />
+            </div>
+          ))}
+        </section>
+        <section className="rounded-2xl bg-surface-container-lowest shadow-sm p-space-lg">
+          <SkeletonRows rows={5} />
+        </section>
+      </div>
+    </main>
+  )
+}
+
+function noticeState(n) {
+  const now = Date.now()
+  if (n.ends_at && new Date(n.ends_at) < now) return 'Ended'
+  if (new Date(n.starts_at) > now) return 'Upcoming'
+  return 'Live'
+}
+
+function SectionHeader({ icon, title, subtitle, children }) {
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-space-md">
+      <div className="flex items-start gap-space-sm min-w-0">
+        <span className="w-10 h-10 shrink-0 rounded-xl bg-primary-fixed text-primary flex items-center justify-center">
+          <Icon name={icon} className="text-[20px]" />
+        </span>
+        <div className="min-w-0">
+          <h2 className="font-headline-sm text-headline-sm text-on-surface">{title}</h2>
+          {subtitle && <p className="font-body-sm text-body-sm text-on-surface-variant">{subtitle}</p>}
+        </div>
+      </div>
+      {children}
+    </div>
+  )
+}
+
+function NoticesPanel({ shops, notices, loading, onDone }) {
+  const [form, setForm] = useState({ kind: 'announcement', title: '', message: '', audience: 'all', starts: '', ends: '' })
+  const [busy, setBusy] = useState(false)
+  const [, setError] = useToastError()
+  const shopName = (id) => shops.find((s) => s.id === id)?.name ?? t("Unknown shop")
+
+  async function publish(e) {
+    e.preventDefault()
+    setError('')
+    setBusy(true)
+    const { error: insertError } = await supabase.from('platform_notices').insert({
+      kind: form.kind,
+      title: form.title.trim(),
+      message: form.message.trim(),
+      tenant_id: form.audience === 'all' ? null : form.audience,
+      starts_at: form.starts ? new Date(form.starts).toISOString() : new Date().toISOString(),
+      ends_at: form.ends ? new Date(form.ends).toISOString() : null,
+    })
+    setBusy(false)
+    if (insertError) return setError(insertError.message)
+    setForm({ ...form, title: '', message: '', starts: '', ends: '' })
+    onDone(t("Notice published."))
+  }
+
+  async function endNow(n) {
+    setError('')
+    const { error: endError } = await supabase.from('platform_notices').update({ ends_at: new Date().toISOString() }).eq('id', n.id)
+    if (endError) return setError(endError.message)
+    onDone(t("Notice ended."))
+  }
+
+  return (
+    <div className="grid gap-space-lg lg:grid-cols-5">
+      <section className={`${panel} lg:col-span-2 flex flex-col gap-space-md`}>
+        <SectionHeader icon="campaign" title={t("New notice")} subtitle={t("Shown as a banner at the top of each shop.")} />
+        <form onSubmit={publish} className="grid gap-space-md">
+          <div className="grid grid-cols-2 gap-space-md">
+            <label className={labelCls}>
+              {t("Type")}
+              <select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })} className={field}>
+                <option value="announcement">{t("Announcement")}</option>
+                <option value="maintenance">{t("Maintenance")}</option>
+              </select>
+            </label>
+            <label className={labelCls}>
+              {t("Send to")}
+              <select value={form.audience} onChange={(e) => setForm({ ...form, audience: e.target.value })} className={field}>
+                <option value="all">{t("All shops")}</option>
+                {shops.map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <label className={labelCls}>
+            {t("Title")}
+            <input required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className={field} />
+          </label>
+          <label className={labelCls}>
+            {t("Message")}
+            <textarea rows={3} value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} className={field} />
+          </label>
+          <div className="grid grid-cols-2 gap-space-md">
+            <label className={labelCls}>
+              {t("Starts (blank = now)")}
+              <input type="datetime-local" value={form.starts} onChange={(e) => setForm({ ...form, starts: e.target.value })} className={field} />
+            </label>
+            <label className={labelCls}>
+              {t("Ends (blank = until ended)")}
+              <input type="datetime-local" value={form.ends} onChange={(e) => setForm({ ...form, ends: e.target.value })} className={field} />
+            </label>
+          </div>
+          <div className="flex justify-end">
+            <button disabled={busy} className={btnPrimary}>
+              {busy && <Spinner />}
+              {t("Publish notice")}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section className={`${panel} lg:col-span-3 flex flex-col gap-space-md`}>
+        <SectionHeader icon="list_alt" title={t("Recent notices")} subtitle={t("Last 20")} />
+        {loading && notices.length === 0 ? (
+          <SkeletonRows rows={3} />
+        ) : (
+          notices.length === 0 && <p className="text-on-surface-variant">{t("No notices yet.")}</p>
+        )}
+        <ul className="flex flex-col gap-space-sm">
+          {notices.map((n) => {
+            const state = noticeState(n)
+            const tone = state === 'Live' ? 'bg-tertiary-fixed/50 text-on-tertiary-fixed' : state === 'Upcoming' ? 'bg-primary-fixed/50 text-primary' : 'bg-surface-container-low text-on-surface-variant'
+            return (
+              <li key={n.id} className="rounded-xl bg-surface-container-low px-space-md py-space-sm flex flex-wrap items-center justify-between gap-space-sm">
+                <div className="min-w-0">
+                  <p className="font-label-lg text-label-lg text-on-surface flex items-center gap-2">
+                    <Icon name={n.kind === 'maintenance' ? 'build' : 'campaign'} className="text-[16px] text-primary" />
+                    {n.title}
+                  </p>
+                  <p className="font-body-sm text-body-sm text-on-surface-variant">
+                    {n.kind === 'maintenance' ? t("Maintenance") : t("Announcement")} · {n.tenant_id ? shopName(n.tenant_id) : t("All shops")}
+                    {n.ends_at ? ` · ${t("Until {time}", { time: dateTime(n.ends_at) })}` : ''}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className={`px-2.5 py-0.5 rounded-full font-label-sm text-label-sm ${tone}`}>{t(state)}</span>
+                  {state !== 'Ended' && (
+                    <button onClick={() => endNow(n)} className={`${btnGhost} !py-1 !px-3`}>
+                      {t("End now")}
+                    </button>
+                  )}
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      </section>
+    </div>
+  )
+}
+
+function TelegramPanel({ health, rows, loading }) {
+  return (
+    <div className="flex flex-col gap-space-lg">
+      <section className={`${panel} flex flex-col gap-space-md`}>
+        <SectionHeader icon="send" title={t("Telegram bot")} subtitle={t("One bot serves every shop, so the webhook status is shared by all of them.")} />
+        {!health ? (
+          <div className="grid gap-space-sm sm:grid-cols-3" role="status" aria-label={t("Checking the bot...")}>
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-20 w-full rounded-xl" />
+            ))}
+          </div>
+        ) : health.error ? (
+          <p className="text-error">{health.error}</p>
+        ) : (
+          <div className="grid gap-space-sm sm:grid-cols-3">
+            <div className="rounded-xl bg-surface-container-low p-space-md">
+              <p className="font-label-sm text-label-sm text-on-surface-variant uppercase">{t("Webhook")}</p>
+              <p className={`font-headline-sm text-headline-sm ${health.webhook_set ? 'text-success' : 'text-error'}`}>{health.webhook_set ? t("Working") : t("Not set")}</p>
+            </div>
+            <div className="rounded-xl bg-surface-container-low p-space-md">
+              <p className="font-label-sm text-label-sm text-on-surface-variant uppercase">{t("Updates waiting")}</p>
+              <p className="font-headline-sm text-headline-sm text-on-surface">{health.pending_updates}</p>
+            </div>
+            <div className="rounded-xl bg-surface-container-low p-space-md min-w-0">
+              <p className="font-label-sm text-label-sm text-on-surface-variant uppercase">{t("Last error")}</p>
+              <p className="font-body-sm text-body-sm text-on-surface break-words">
+                {health.last_error ? `${health.last_error}${health.last_error_at ? ` · ${dateTime(health.last_error_at)}` : ''}` : t("None")}
+              </p>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className={`${panel} flex flex-col gap-space-md`}>
+        <SectionHeader icon="groups" title={t("Shops and alerts")} subtitle={t("Connected chats and the last alert each shop received")} />
+        {loading && rows.length === 0 ? (
+          <div className="grid gap-space-sm md:grid-cols-2">
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} className="h-16 w-full rounded-xl" />
+            ))}
+          </div>
+        ) : (
+        <ul className="grid gap-space-sm md:grid-cols-2">
+          {rows.map((r) => (
+            <li key={r.out_tenant_id} className="rounded-xl bg-surface-container-low px-space-md py-space-sm flex items-center justify-between gap-space-sm">
+              <div className="min-w-0">
+                <p className="font-label-lg text-label-lg text-on-surface truncate">{r.out_name}</p>
+                <p className="font-body-sm text-body-sm text-on-surface-variant">
+                  {r.out_last_alert_at ? t("Last alert {time}", { time: dateTime(r.out_last_alert_at) }) : t("No alerts yet")}
+                </p>
+              </div>
+              <span className="px-2.5 py-0.5 rounded-full bg-primary-fixed text-primary font-label-sm text-label-sm shrink-0">
+                {t("{n} chats connected", { n: Number(r.out_chats) })}
+              </span>
+            </li>
+          ))}
+        </ul>
+        )}
+      </section>
+    </div>
+  )
+}
+
 const TONES = {
   primary: 'bg-primary-fixed text-primary',
   secondary: 'bg-secondary-container text-on-secondary-container',
   tertiary: 'bg-tertiary-fixed text-on-tertiary-fixed',
 }
 
+const GLOWS = {
+  primary: 'bg-primary/10',
+  secondary: 'bg-secondary/10',
+  tertiary: 'bg-tertiary/10',
+}
+
 function Kpi({ icon, label, value, sub, tone }) {
   return (
-    <div className={panel}>
-      <div className="flex items-center justify-between">
-        <span className="font-label-md text-label-md text-on-surface-variant">{label}</span>
-        <span className={`w-9 h-9 rounded-lg flex items-center justify-center ${TONES[tone]}`}>
-          <Icon name={icon} className="text-[20px]" />
-        </span>
-      </div>
-      <p className="font-headline-md text-headline-md text-on-surface mt-space-sm">{value}</p>
-      <p className="font-body-sm text-body-sm text-on-surface-variant">{sub}</p>
+    <div className="relative overflow-hidden rounded-2xl bg-surface-container-lowest p-space-lg shadow-sm">
+      <span className={`pointer-events-none absolute -right-6 -top-6 w-24 h-24 rounded-full ${GLOWS[tone]}`} />
+      <span className={`relative w-10 h-10 rounded-xl flex items-center justify-center ${TONES[tone]}`}>
+        <Icon name={icon} className="text-[20px]" />
+      </span>
+      <p className="relative font-label-md text-label-md text-on-surface-variant mt-space-md">{label}</p>
+      <p className="relative font-headline-md text-headline-md text-on-surface">{value}</p>
+      <p className="relative font-body-sm text-body-sm text-on-surface-variant">{sub}</p>
     </div>
   )
 }
 
-function StatusPill({ shop }) {
-  if (!shop.is_active) return <span className="px-2 py-0.5 rounded-full bg-error-container text-on-error-container font-label-sm text-label-sm">{t("Suspended")}</span>
-  if (shop.staff === 0) return <span className="px-2 py-0.5 rounded-full bg-primary-fixed text-primary font-label-sm text-label-sm">{t("No staff")}</span>
-  if (shop.bills === 0) return <span className="px-2 py-0.5 rounded-full bg-surface-container-high text-secondary font-label-sm text-label-sm">No sales (7d)</span>
-  return <span className="px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed font-label-sm text-label-sm">{t("Active")}</span>
+function StatusTile({ icon, label, value, tone, onOpen }) {
+  const dot = { ok: 'bg-success', bad: 'bg-error', wait: 'bg-outline' }[tone] ?? 'bg-outline'
+  return (
+    <button onClick={onOpen} className="flex items-center justify-between gap-space-md rounded-2xl bg-surface-container-lowest shadow-sm p-space-md text-left hover:bg-surface-container-low transition-colors">
+      <span className="flex items-center gap-space-sm min-w-0">
+        <span className="w-10 h-10 rounded-xl bg-surface-container flex items-center justify-center shrink-0">
+          <Icon name={icon} className="text-[20px] text-primary" />
+        </span>
+        <span className="min-w-0">
+          <span className="block font-label-md text-label-md text-on-surface-variant">{label}</span>
+          {value == null ? (
+            <Skeleton className="block h-5 w-24 mt-0.5" />
+          ) : (
+            <span className="block font-label-lg text-label-lg text-on-surface page-enter">{value}</span>
+          )}
+        </span>
+      </span>
+      <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${dot}`} />
+    </button>
+  )
 }
 
-function ShopCard({ shop, toggling, disabled, onOpen, onEdit, onToggle, onClear }) {
+function StatusPill({ shop }) {
+  if (!shop.is_active) return <span className="px-2.5 py-0.5 rounded-full bg-error-container text-on-error-container font-label-sm text-label-sm shrink-0">{t("Suspended")}</span>
+  if (shop.staff === 0) return <span className="px-2.5 py-0.5 rounded-full bg-primary-fixed text-primary font-label-sm text-label-sm shrink-0">{t("No staff")}</span>
+  if (shop.bills === 0) return <span className="px-2.5 py-0.5 rounded-full bg-surface-container-high text-secondary font-label-sm text-label-sm shrink-0">{t("No sales (7d)")}</span>
+  return <span className="px-2.5 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed font-label-sm text-label-sm shrink-0">{t("Active")}</span>
+}
+
+function Metric({ icon, label, value }) {
   return (
-    <article className={`rounded-xl p-space-md flex flex-col gap-space-md shadow-sm ${shop.is_active ? 'bg-surface-container-lowest' : 'bg-surface-container-low'}`}>
-      <div className="flex items-start justify-between gap-space-sm">
-        <div className="flex items-center gap-space-sm min-w-0">
-          <span className="w-11 h-11 shrink-0 rounded-xl bg-primary text-on-primary flex items-center justify-center font-headline-sm text-headline-sm">
-            {shop.name.charAt(0).toUpperCase()}
-          </span>
-          <div className="min-w-0">
-            <p className="font-headline-sm text-headline-sm text-on-surface truncate">{shop.name}</p>
-            <p className="font-body-sm text-body-sm text-on-surface-variant truncate">/{shop.slug}</p>
+    <div className="rounded-xl bg-surface-container-low p-space-sm min-w-0">
+      <div className="flex items-center gap-1 text-on-surface-variant">
+        <Icon name={icon} className="text-[14px]" />
+        <span className="font-label-sm text-label-sm truncate">{label}</span>
+      </div>
+      <p className="font-numeric-pos-md text-numeric-pos-md text-on-surface mt-1 truncate">{value}</p>
+    </div>
+  )
+}
+
+function IconAction({ icon, label, onClick, disabled, spinning, danger, className = '' }) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      title={label}
+      className={`${btn} !py-1.5 !px-2.5 font-label-md ${danger ? 'text-error hover:bg-error-container' : 'bg-surface-container text-on-surface hover:bg-surface-container-high'} ${className}`}
+    >
+      {spinning ? <Spinner /> : <Icon name={icon} className="text-[16px]" />}
+      {label}
+    </button>
+  )
+}
+
+function ShopCard({ shop, toggling, disabled, onOpen, onEdit, onToggle, onClear, onBackup }) {
+  const band = shop.is_active ? 'from-primary to-primary-container' : 'from-on-surface-variant to-surface-variant'
+  return (
+    <article className={`overflow-hidden rounded-2xl bg-surface-container-lowest shadow-sm flex flex-col ${shop.is_active ? '' : 'opacity-80'}`}>
+      <div className={`h-1.5 bg-gradient-to-r ${band}`} />
+      <div className="p-space-md flex flex-col gap-space-md">
+        <div className="flex items-start justify-between gap-space-sm">
+          <div className="flex items-center gap-space-sm min-w-0">
+            <span className={`w-12 h-12 shrink-0 rounded-2xl bg-gradient-to-br ${band} text-on-primary flex items-center justify-center font-headline-sm text-headline-sm`}>
+              {shop.name.charAt(0).toUpperCase()}
+            </span>
+            <div className="min-w-0">
+              <p className="font-headline-sm text-headline-sm text-on-surface truncate">{shop.name}</p>
+              <p className="font-body-sm text-body-sm text-on-surface-variant truncate">/{shop.slug}</p>
+            </div>
           </div>
+          <StatusPill shop={shop} />
         </div>
-        <StatusPill shop={shop} />
-      </div>
 
-      <div className="grid grid-cols-3 gap-space-xs bg-surface-container-low rounded-lg p-space-sm text-center">
-        <div>
-          <p className="font-label-sm text-label-sm text-on-surface-variant">{t("Staff")}</p>
-          <p className="font-numeric-pos-md text-numeric-pos-md text-on-surface">{shop.staff}</p>
+        <div className="grid grid-cols-3 gap-space-xs">
+          <Metric icon="groups" label={t("Staff")} value={shop.staff} />
+          <Metric icon="receipt_long" label={t("Bills 7d")} value={shop.bills} />
+          <Metric icon="payments" label={t("Revenue 7d")} value={rupeesShort(shop.revenue)} />
         </div>
-        <div>
-          <p className="font-label-sm text-label-sm text-on-surface-variant">{t("Bills 7d")}</p>
-          <p className="font-numeric-pos-md text-numeric-pos-md text-on-surface">{shop.bills}</p>
-        </div>
-        <div>
-          <p className="font-label-sm text-label-sm text-on-surface-variant">{t("Revenue 7d")}</p>
-          <p className="font-numeric-pos-md text-numeric-pos-md text-on-surface">{rupeesShort(shop.revenue)}</p>
-        </div>
-      </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <button onClick={onOpen} className={`${btnPrimary} !py-1.5`}>
-          <Icon name="open_in_new" className="text-[16px]" /> Open
-        </button>
-        <button onClick={onEdit} className={`${btnGhost} !py-1.5`}>
-          <Icon name="edit" className="text-[16px]" /> Edit
-        </button>
-        <button onClick={onToggle} disabled={disabled} className={`${btnGhost} !py-1.5`}>
-          {toggling ? <Spinner className="text-[16px]" /> : <Icon name={shop.is_active ? 'pause_circle' : 'play_circle'} className="text-[16px]" />}
-          {shop.is_active ? t("Suspend") : t("Activate")}
-        </button>
-        <button onClick={onClear} className={`${btnDanger} !py-1.5 ml-auto`}>
-          <Icon name="delete_sweep" className="text-[16px]" /> Clear data
-        </button>
+        <div className="flex flex-wrap items-center gap-2 pt-space-sm border-t border-surface-container">
+          <button onClick={onOpen} className={`${btnPrimary} !py-1.5`}>
+            <Icon name="open_in_new" className="text-[16px]" /> Open
+          </button>
+          <IconAction icon="edit" label={t("Edit")} onClick={onEdit} />
+          <IconAction icon="backup" label={t("Backup")} onClick={onBackup} />
+          <IconAction
+            icon={shop.is_active ? 'pause_circle' : 'play_circle'}
+            label={shop.is_active ? t("Suspend") : t("Activate")}
+            onClick={onToggle}
+            disabled={disabled}
+            spinning={toggling}
+          />
+          <IconAction icon="delete_sweep" label={t("Clear data")} onClick={onClear} danger className="ml-auto" />
+        </div>
       </div>
     </article>
   )
@@ -511,7 +955,7 @@ function EditShopDialog({ shop, onClose, onSaved }) {
   useEffect(() => {
     supabase
       .from('tenants')
-      .select('name, tagline, address, gstin, primary_color, logo_url')
+      .select('name, tagline, address, gstin, primary_color, primary_color_dark, logo_url, features')
       .eq('id', shop.id)
       .single()
       .then(({ data, error: loadError }) => {
@@ -533,15 +977,32 @@ function EditShopDialog({ shop, onClose, onSaved }) {
       p_address: form.address,
       p_gstin: form.gstin,
     })
+    if (saveError) {
+      setBusy(false)
+      return setError(saveError.message)
+    }
+    const { error: darkError } = await supabase.rpc('update_tenant_dark_colour', { p_tenant: shop.id, p_color: form.primary_color_dark || null })
+    if (darkError) {
+      setBusy(false)
+      return setError(darkError.message)
+    }
+    const { error: featureError } = await supabase.from('tenants').update({ features: form.features ?? {} }).eq('id', shop.id)
     setBusy(false)
-    if (saveError) return setError(saveError.message)
+    if (featureError) return setError(featureError.message)
     onSaved(t("{name} details saved.", { name: form.name }))
   }
 
   return (
     <Modal title={t("Edit {name}", { name: shop.name })} subtitle={t("Shop code /{slug} stays the same.", { slug: shop.slug })} onClose={onClose} wide>
       {!form ? (
-        <p className="text-on-surface-variant flex items-center gap-2"><Spinner /> {t("Loading details...")}</p>
+        <div className="grid gap-space-md md:grid-cols-2" role="status" aria-label={t("Loading details...")}>
+          {[0, 1, 2, 3, 4, 5].map((i) => (
+            <div key={i} className="flex flex-col gap-2">
+              <Skeleton className="h-3 w-1/3" />
+              <Skeleton className="h-11 w-full rounded-lg" />
+            </div>
+          ))}
+        </div>
       ) : (
         <form onSubmit={save} className="grid gap-space-md md:grid-cols-2">
           <label className={labelCls}>
@@ -560,13 +1021,25 @@ function EditShopDialog({ shop, onClose, onSaved }) {
             {t("GSTIN")}
             <input value={form.gstin} onChange={(e) => setForm({ ...form, gstin: e.target.value })} className={field} />
           </label>
-          <label className={labelCls}>
-            {t("Brand colour")}
-            <div className="flex items-center gap-2">
-              <input type="color" value={form.primary_color} onChange={(e) => setForm({ ...form, primary_color: e.target.value })} className="h-11 w-14 rounded-lg bg-surface-container-low p-1" />
-              <span className="font-body-md text-body-md text-on-surface">{form.primary_color}</span>
-            </div>
-          </label>
+          <div className="md:col-span-2 grid gap-space-md md:grid-cols-2">
+            <ColourPicker label={t("Brand colour (light mode)")} value={form.primary_color} presets={LIGHT_PRESETS} onChange={(c) => setForm({ ...form, primary_color: c })} />
+            <ColourPicker label={t("Brand colour (dark mode)")} value={form.primary_color_dark} fallback={lighten(form.primary_color)} presets={DARK_PRESETS} allowAuto onChange={(c) => setForm({ ...form, primary_color_dark: c })} />
+          </div>
+          <fieldset className="md:col-span-2 flex flex-col gap-space-sm">
+            <legend className="font-label-md text-label-md text-on-surface-variant">{t("Features for this shop")}</legend>
+            <p className="font-body-sm text-body-sm text-on-surface-variant">{t("A feature that is off is hidden in the shop, and the server refuses it too.")}</p>
+            {FEATURES.map(([key, label]) => (
+              <label key={key} className="flex items-center justify-between gap-space-md bg-surface-container-low rounded-lg px-space-md py-2.5">
+                <span className="font-body-md text-body-md text-on-surface">{t(label)}</span>
+                <input
+                  type="checkbox"
+                  checked={form.features?.[key] !== false}
+                  onChange={(e) => setForm({ ...form, features: { ...form.features, [key]: e.target.checked } })}
+                  className="h-5 w-5 accent-primary"
+                />
+              </label>
+            ))}
+          </fieldset>
           <div className="md:col-span-2 flex justify-end gap-space-sm">
             <button type="button" onClick={onClose} className={btnGhost}>{t("Cancel")}</button>
             <button disabled={busy} className={btnPrimary}>

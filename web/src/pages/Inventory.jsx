@@ -5,7 +5,7 @@ import SortSelect from '../components/SortSelect'
 import { MyTelegramAlerts } from '../components/TelegramSettings'
 import Spinner from '../components/Spinner'
 import RecipeEditor from '../components/RecipeEditor'
-import { canManageMenu } from '../lib/permissions'
+import { canManageMenu, featureOn } from '../lib/permissions'
 import { downloadCsv, qty as fmtQty } from '../lib/format'
 import { InventorySkeleton } from '../components/Skeleton'
 import { useToastError } from '../lib/toast'
@@ -191,7 +191,7 @@ export default function Inventory({ me, tenant }) {
       </div>
 
       {/* Managers get their own low-stock alerts here, since they cannot open Reports */}
-      {me.role !== 'admin' && <MyTelegramAlerts tenant={tenant} isAdmin={false} />}
+      {me.role !== 'admin' && featureOn(tenant, 'telegram') && <MyTelegramAlerts tenant={tenant} isAdmin={false} />}
 
       {/* Toolbar */}
       <div className="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex flex-col lg:flex-row items-center justify-between gap-space-md">

@@ -11,7 +11,7 @@ import { PageSkeleton } from '../components/Skeleton'
 import { useToastError } from '../lib/toast'
 import { t } from '../lib/i18n'
 import { useConfirm } from '../lib/confirm'
-import { maxDiscountPct } from '../lib/permissions'
+import { featureOn, maxDiscountPct } from '../lib/permissions'
 
 // The shop's calendar day in India. Dishes marked sold out are sold out for this day only.
 const todayKey = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
@@ -538,7 +538,7 @@ export default function Billing({ me, tenant }) {
         <div className="pt-space-sm flex flex-col gap-1.5">
           <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">{t('Payment Method')}</span>
           <div className="grid grid-cols-4 gap-space-xs">
-            {PAYMENTS.map((p) => {
+            {PAYMENTS.filter((p) => p.value !== 'udhaar' || featureOn(tenant, 'udhaar')).map((p) => {
               const blocked = p.value === 'udhaar' && !online
               return (
                 <button

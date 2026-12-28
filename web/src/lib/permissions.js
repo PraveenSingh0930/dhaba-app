@@ -23,3 +23,6 @@ export const maxDiscountPct = (role) => (role === 'admin' ? 100 : role === 'mana
 
 // Only the shop Admin can cancel bills
 export const canCancelBills = (role) => role === 'admin'
+
+// Per-shop feature switches, set by the platform owner. A switch that is not set means the feature is on.
+export const featureOn = (tenant, key) => tenant?.features?.[key] !== false

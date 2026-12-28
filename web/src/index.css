@@ -314,3 +314,63 @@ html[lang="hi"] body *:not(.material-symbols-outlined) {
   @page { size: 80mm auto; margin: 2mm; }
   #receipt { box-shadow: none !important; border-radius: 0 !important; max-width: none !important; width: 76mm !important; padding: 2mm !important; }
 }
+
+/* Dark mode: the same colour tokens with dark values. Set by lib/theme.js on <html data-theme="dark"> */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --color-primary: #ffb77d;
+  --color-primary-container: #8d4b00;
+  --color-primary-fixed: #4f2c00;
+  --color-primary-fixed-dim: #6e3900;
+  --color-on-primary: #3b1f00;
+  --color-on-primary-container: #ffdcc3;
+  --color-on-primary-fixed: #ffdcc3;
+  --color-on-primary-fixed-variant: #ffb77d;
+  --color-inverse-primary: #8d4b00;
+  --color-surface-tint: #ffb77d;
+  --color-secondary: #bcc7de;
+  --color-secondary-container: #3c475a;
+  --color-secondary-fixed: #3c475a;
+  --color-secondary-fixed-dim: #545f73;
+  --color-on-secondary: #263143;
+  --color-on-secondary-container: #d8e3fb;
+  --color-on-secondary-fixed: #d8e3fb;
+  --color-on-secondary-fixed-variant: #bcc7de;
+  --color-tertiary: #68dba9;
+  --color-tertiary-container: #00855d;
+  --color-tertiary-fixed: #0f3d2a;
+  --color-tertiary-fixed-dim: #00513a;
+  --color-on-tertiary: #003827;
+  --color-on-tertiary-container: #f5fff7;
+  --color-on-tertiary-fixed: #9ef5cf;
+  --color-on-tertiary-fixed-variant: #68dba9;
+  --color-error: #ffb4ab;
+  --color-error-container: #6b1d18;
+  --color-on-error: #690005;
+  --color-on-error-container: #ffdad6;
+  --color-surface: #0f1115;
+  --color-surface-bright: #3a3e48;
+  --color-surface-dim: #0f1115;
+  --color-surface-variant: #3a3e48;
+  --color-surface-container-lowest: #181b22;
+  --color-surface-container-low: #1c1f27;
+  --color-surface-container: #23262f;
+  --color-surface-container-high: #2b2f39;
+  --color-surface-container-highest: #353a46;
+  --color-on-surface: #e3e5ec;
+  --color-on-surface-variant: #c4c6d0;
+  --color-outline: #8e9099;
+  --color-outline-variant: #3f4451;
+  --color-background: #0f1115;
+  --color-on-background: #e3e5ec;
+  --color-inverse-surface: #e3e5ec;
+  --color-inverse-on-surface: #2f3136;
+  --color-brand: #ffb77d;
+  --color-brand-strong: #ffdcc3;
+  --color-brand-accent: #ffb77d;
+  --color-brand-soft: #4f2c00;
+  --color-brand-tint: #2a1c10;
+  --color-ink: #e3e5ec;
+  --color-muted: #c4c6d0;
+  --color-success: #68dba9;
+}

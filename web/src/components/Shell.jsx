@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react'
 import Icon from './Icon'
 import Spinner from './Spinner'
 import SmartImage from './SmartImage'
+import NoticeBanner from './NoticeBanner'
+import ThemeToggle from './ThemeToggle'
+import { featureOn } from '../lib/permissions'
 import { BRAND } from '../brand'
 import { ROLE_LABELS } from '../lib/permissions'
 import { t, LanguageSwitch } from '../lib/i18n'
@@ -89,20 +92,13 @@ export default function Shell({ profile, tenant, tabs, page, onNavigate, onSignO
           </nav>
 
           <div className="flex items-center gap-space-md shrink-0">
+            {featureOn(tenant, 'darkmode') && <ThemeToggle />}
             <LanguageSwitch className="hidden sm:inline-flex" />
-            <div className="hidden sm:flex items-center gap-space-xs bg-surface-container px-space-sm py-space-xs rounded-full">
-              <span className={`h-2 w-2 rounded-full ${online ? 'bg-tertiary-container animate-pulse' : 'bg-error'}`} />
-              <span className="font-label-md text-label-md text-on-surface">{online ? t("Online") : t("Offline")}</span>
-            </div>
-            <div className="hidden xl:flex flex-col text-right">
-              <span className="font-label-md text-label-md text-on-surface font-semibold">{shiftLabel()}</span>
-              <span className="font-body-sm text-body-sm text-on-surface-variant">{t("Terminal #01")}</span>
-            </div>
             <div className="flex items-center gap-space-sm bg-surface-container-low px-space-sm py-space-xs rounded-full">
               <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center">
                 <Icon name="person" className="text-on-primary text-[18px]" />
               </div>
-              <div className="hidden md:flex flex-col text-left pr-space-xs">
+              <div className="hidden xl:flex flex-col text-left pr-space-xs">
                 <span className="font-label-md text-label-md text-on-surface leading-tight">{name}</span>
                 <span className="font-label-sm text-label-sm text-primary uppercase font-bold tracking-wider">{roleText}</span>
               </div>
@@ -110,11 +106,13 @@ export default function Shell({ profile, tenant, tabs, page, onNavigate, onSignO
             <button
               onClick={onSignOut}
               disabled={signingOut}
-              className="hidden md:flex items-center gap-1.5 px-space-sm py-1.5 rounded-lg border border-neutral-300 bg-surface-container-low hover:bg-error-container/20 text-secondary hover:text-error transition-colors font-label-md text-label-md disabled:opacity-60"
+              aria-label={t("Logout")}
+              title={t("Logout")}
+              className="hidden md:flex items-center gap-1.5 px-space-sm py-1.5 rounded-lg border border-outline-variant bg-surface-container-low hover:bg-error-container/20 text-secondary hover:text-error transition-colors font-label-md text-label-md disabled:opacity-60"
             >
               {signingOut && <Spinner className="text-[16px]" />}
               <Icon name="logout" className="text-[16px]" />
-              <span>{t("Logout")}</span>
+              <span className="hidden xl:inline">{t("Logout")}</span>
             </button>
           </div>
         </div>
@@ -125,7 +123,7 @@ export default function Shell({ profile, tenant, tabs, page, onNavigate, onSignO
         <div className="md:hidden fixed inset-0 z-[60]">
           <div className="absolute inset-0 bg-inverse-surface/50" onClick={() => setMenuOpen(false)} />
           <aside className="absolute left-0 top-0 h-full w-72 max-w-[85%] bg-surface shadow-xl flex flex-col">
-            <div className="h-16 px-gutter flex items-center justify-between gap-space-sm border-b border-neutral-200">
+            <div className="h-16 px-gutter flex items-center justify-between gap-space-sm border-b border-outline-variant/40">
               <div className="flex items-center gap-space-sm min-w-0">
                 {logo}
                 <span className="font-headline-sm text-headline-sm text-on-surface truncate">{tenant.name}</span>
@@ -135,7 +133,7 @@ export default function Shell({ profile, tenant, tabs, page, onNavigate, onSignO
               </button>
             </div>
 
-            <div className="px-gutter py-space-md flex items-center gap-space-sm border-b border-neutral-200">
+            <div className="px-gutter py-space-md flex items-center gap-space-sm border-b border-outline-variant/40">
               <div className="w-10 h-10 shrink-0 rounded-full bg-primary flex items-center justify-center">
                 <Icon name="person" className="text-on-primary text-[20px]" />
               </div>
@@ -162,14 +160,14 @@ export default function Shell({ profile, tenant, tabs, page, onNavigate, onSignO
               ))}
             </nav>
 
-            <div className="px-space-md py-space-sm border-t border-neutral-200 flex justify-center">
+            <div className="px-space-md py-space-sm border-t border-outline-variant/40 flex justify-center">
               <LanguageSwitch />
             </div>
-            <div className="p-space-md border-t border-neutral-200">
+            <div className="p-space-md border-t border-outline-variant/40">
               <button
                 onClick={onSignOut}
                 disabled={signingOut}
-                className="w-full flex items-center justify-center gap-2 px-space-md py-space-sm rounded-lg border border-neutral-300 text-secondary font-label-lg text-label-lg hover:text-error hover:bg-error-container/20 disabled:opacity-60"
+                className="w-full flex items-center justify-center gap-2 px-space-md py-space-sm rounded-lg border border-outline-variant text-secondary font-label-lg text-label-lg hover:text-error hover:bg-error-container/20 disabled:opacity-60"
               >
                 {signingOut ? <Spinner /> : <Icon name="logout" className="text-[18px]" />}
                 <span>{t("Logout")}</span>
@@ -180,6 +178,7 @@ export default function Shell({ profile, tenant, tabs, page, onNavigate, onSignO
       )}
 
       <main className="w-full pt-16 pb-12 bg-surface min-h-screen px-gutter">
+        <NoticeBanner />
         <div key={page} className="pt-2 pb-8 page-enter">{children}</div>
       </main>
 
@@ -189,6 +188,11 @@ export default function Shell({ profile, tenant, tabs, page, onNavigate, onSignO
           <span className="font-label-sm text-label-sm text-on-surface truncate">Signed in as {name}</span>
         </div>
         <div className="flex items-center gap-space-md shrink-0">
+          <div className="hidden sm:flex items-center gap-1.5">
+            <span className={`h-2 w-2 rounded-full ${online ? 'bg-tertiary-container animate-pulse' : 'bg-error'}`} />
+            <span className="font-label-sm text-label-sm text-on-surface">{online ? t("Online") : t("Offline")}</span>
+          </div>
+          <span className="hidden md:inline font-label-sm text-label-sm text-on-surface-variant">{shiftLabel()} · {t("Terminal #01")}</span>
           <span className="hidden sm:inline font-body-sm text-body-sm text-on-surface-variant">DhabaPOS {BRAND.version}</span>
         </div>
       </footer>
