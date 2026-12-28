@@ -27,7 +27,7 @@ export default function Shell({ profile, tenant, tabs, page, onNavigate, onSignO
 
   return (
     <div className="min-h-screen bg-surface font-body-md text-on-surface">
-      <header className="fixed top-0 left-0 right-0 w-full z-50 bg-surface-container-lowest/95 backdrop-blur-md shadow-[0_1px_8px_rgba(0,0,0,0.04)] no-print">
+      <header className="fixed top-0 left-0 right-0 w-full z-50 bg-brand-tint/95 backdrop-blur-md shadow-[0_1px_8px_rgba(0,0,0,0.04)] no-print">
         <div className="h-16 w-full px-gutter flex items-center justify-between gap-space-md">
           <div className="flex items-center gap-space-md shrink-0">
             {tenant.logo_url ? (
