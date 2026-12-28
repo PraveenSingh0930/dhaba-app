@@ -17,9 +17,10 @@ import Menu from '../pages/Menu'
 import Users from '../pages/Users'
 import Settings from '../pages/Settings'
 import Reports from '../pages/Reports'
+import Udhaar from '../pages/Udhaar'
 import { t } from '../lib/i18n'
 
-const PAGES = ['billing', 'orders', 'inventory', 'dashboard', 'menu', 'reports', 'users', 'settings']
+const PAGES = ['billing', 'orders', 'udhaar', 'inventory', 'dashboard', 'menu', 'reports', 'users', 'settings']
 
 function Message({ title, children, action }) {
   return (
@@ -167,6 +168,7 @@ export default function ShopApp({ slug, page }) {
   const tabs = [
     { id: 'billing', label: t("New Bill") },
     { id: 'orders', label: t("Orders") },
+    { id: 'udhaar', label: t("Udhaar") },
     { id: 'inventory', label: t("Inventory") },
     { id: 'dashboard', label: t("Dashboard") },
     { id: 'menu', label: t("Menu") },
@@ -181,6 +183,7 @@ export default function ShopApp({ slug, page }) {
     <Shell profile={me} tenant={shop} tabs={tabs} page={active} onNavigate={go} onSignOut={signOut} signingOut={signingOut}>
       {active === 'billing' && <Billing me={me} tenant={shop} />}
       {active === 'orders' && <Orders me={me} tenant={shop} />}
+      {active === 'udhaar' && <Udhaar me={me} tenant={shop} />}
       {active === 'inventory' && <Inventory me={me} tenant={shop} />}
       {active === 'dashboard' && <Dashboard onNavigate={go} tenant={shop} />}
       {active === 'menu' && <Menu me={me} tenant={shop} />}

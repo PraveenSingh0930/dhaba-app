@@ -2,10 +2,10 @@ import Icon from './Icon'
 import { rupees } from '../lib/format'
 import { t, dateLocale } from '../lib/i18n'
 
-const PAY_LABEL = { upi: 'UPI / QR', cash: 'Cash', card: 'Card' }
+const PAY_LABEL = { upi: 'UPI / QR', cash: 'Cash', card: 'Card', udhaar: 'Udhaar' }
 
 // Thermal-style bill (80 mm). Uses the app language, so the printout matches the screen.
-export default function Receipt({ billNo, lines, subtotal, tax, roundOff, total, orderType, table, payment, deducted, when, cashier, shop }) {
+export default function Receipt({ billNo, lines, subtotal, tax, roundOff, total, orderType, table, payment, deducted, when, cashier, shop, customerName, pending }) {
   const dine = orderType === 'dine_in'
   return (
     <div id="receipt" className="bg-white text-neutral-900 rounded-2xl shadow-md p-space-lg w-full max-w-[340px] mx-auto text-[12px] leading-snug">
@@ -22,7 +22,7 @@ export default function Receipt({ billNo, lines, subtotal, tax, roundOff, total,
       <div className="grid grid-cols-2 gap-y-1 py-space-md border-b border-dashed border-neutral-300">
         <div className="flex flex-col">
           <span className="text-[10px] uppercase tracking-wider text-neutral-500">{t('Bill')}</span>
-          <span className="text-[18px] font-extrabold">#{billNo ?? t('DRAFT')}</span>
+          <span className="text-[18px] font-extrabold">{billNo ? `#${billNo}` : pending ? t('OFFLINE') : `#${t('DRAFT')}`}</span>
         </div>
         <div className="flex flex-col items-end text-right">
           <span className="text-[10px] uppercase tracking-wider text-neutral-500">{dine ? t('Dine-in') : t('Takeaway')}</span>
@@ -71,6 +71,8 @@ export default function Receipt({ billNo, lines, subtotal, tax, roundOff, total,
           {t('Paid via')} {PAY_LABEL[payment] ? t(PAY_LABEL[payment]) : '-'}
         </span>
       </div>
+      {customerName && <p className="mt-space-xs text-center text-[11px] text-neutral-600">{t('Customer')}: {customerName}</p>}
+      {pending && <p className="mt-space-xs text-center text-[11px] text-neutral-600">{t('Saved offline. Bill number comes when it is sent.')}</p>}
 
       <div className="mt-space-md pt-space-md border-t border-dashed border-neutral-300 text-center flex flex-col gap-1">
         <p className="text-[13px] font-bold">{t('Thank you! Visit again.')}</p>

@@ -16,6 +16,7 @@ const RANGES = [
 
 const PAY = {
   upi: { label: 'UPI', icon: 'qr_code_2', bar: 'bg-primary' },
+  udhaar: { label: 'Udhaar', icon: 'account_balance_wallet', bar: 'bg-secondary' },
   cash: { label: 'Cash', icon: 'payments', bar: 'bg-secondary' },
   card: { label: 'Card', icon: 'credit_card', bar: 'bg-surface-dim' },
 }
@@ -114,7 +115,7 @@ export default function Dashboard({ onNavigate, tenant }) {
     const cancelled = cur.filter((r) => r.status === 'cancelled').length
     const dineIn = paid.filter((r) => r.order_type === 'dine_in').length
 
-    const mix = { upi: 0, cash: 0, card: 0 }
+    const mix = { upi: 0, cash: 0, card: 0, udhaar: 0 }
     paid.forEach((r) => { mix[r.payment_method] += Number(r.grand_total) })
 
     const hours = Array.from({ length: 16 }, (_, k) => k + 8) // 8 AM to 11 PM

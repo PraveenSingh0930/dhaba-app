@@ -13,6 +13,7 @@ export function MyTelegramAlerts({ tenant, isAdmin }) {
   const [mine, setMine] = useState(undefined) // undefined = loading, null = not connected
   const [stock, setStock] = useState(true)
   const [cash, setCash] = useState(isAdmin)
+  const [summary, setSummary] = useState(false)
   const [busy, setBusy] = useState(false)
   const [waiting, setWaiting] = useState(false)
   const [, setError] = useToastError()
@@ -20,7 +21,7 @@ export function MyTelegramAlerts({ tenant, isAdmin }) {
   async function readMine() {
     const { data, error } = await supabase
       .from('telegram_subscriptions')
-      .select('chat_title, chat_id, alert_stock, alert_cash')
+      .select('chat_title, chat_id, alert_stock, alert_cash, alert_summary')
       .eq('tenant_id', tenant.id)
       .eq('user_id', profile.id)
       .maybeSingle()
@@ -35,6 +36,7 @@ export function MyTelegramAlerts({ tenant, isAdmin }) {
       if (data) {
         setStock(data.alert_stock)
         setCash(isAdmin && data.alert_cash)
+        setSummary(isAdmin && data.alert_summary)
       }
     })
     return () => {
@@ -61,10 +63,10 @@ export function MyTelegramAlerts({ tenant, isAdmin }) {
 
   async function connect() {
     setError('')
-    if (!stock && !cash) return setError(t('Choose at least one kind of alert.'))
+    if (!stock && !cash && !summary) return setError(t('Choose at least one kind of alert.'))
     setBusy(true)
     const { data, error } = await supabase.functions.invoke('telegram-connect', {
-      body: { tenant_id: tenant.id, stock, cash },
+      body: { tenant_id: tenant.id, stock, cash: isAdmin && cash, summary: isAdmin && summary },
     })
     setBusy(false)
     if (error || data?.error) return setError(data?.error || error?.message || t('Could not start Telegram setup.'))
@@ -74,16 +76,17 @@ export function MyTelegramAlerts({ tenant, isAdmin }) {
 
   async function save() {
     setError('')
-    if (!stock && !cash) return setError(t('Choose at least one kind of alert.'))
+    if (!stock && !cash && !summary) return setError(t('Choose at least one kind of alert.'))
     setBusy(true)
     const { error } = await supabase.rpc('set_telegram_alerts', {
       p_tenant: tenant.id,
       p_stock: stock,
       p_cash: isAdmin && cash,
+      p_summary: isAdmin && summary,
     })
     setBusy(false)
     if (error) return setError(error.message)
-    setMine((m) => (m ? { ...m, alert_stock: stock, alert_cash: isAdmin && cash } : m))
+    setMine((m) => (m ? { ...m, alert_stock: stock, alert_cash: isAdmin && cash, alert_summary: isAdmin && summary } : m))
   }
 
   async function disconnect() {
@@ -132,6 +135,12 @@ export function MyTelegramAlerts({ tenant, isAdmin }) {
               <label className={toggle}>
                 <input type="checkbox" checked={cash} onChange={(e) => setCash(e.target.checked)} className="w-4 h-4" />
                 {t('Cash shortage alerts')}
+              </label>
+            )}
+            {isAdmin && (
+              <label className={toggle}>
+                <input type="checkbox" checked={summary} onChange={(e) => setSummary(e.target.checked)} className="w-4 h-4" />
+                {t('Daily summary at 11:30 pm (admin only)')}
               </label>
             )}
           </div>

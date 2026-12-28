@@ -13,6 +13,7 @@ const PAY = {
   upi: { label: 'UPI / QR', icon: 'qr_code_2' },
   cash: { label: 'Cash', icon: 'payments' },
   card: { label: 'Card', icon: 'credit_card' },
+  udhaar: { label: 'Udhaar', icon: 'account_balance_wallet' },
 }
 
 const RANGES = [
