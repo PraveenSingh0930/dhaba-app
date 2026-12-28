@@ -1,18 +1,43 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../lib/auth'
+import Icon from '../components/Icon'
 import Spinner from '../components/Spinner'
 import { navigate, RESERVED_SLUGS } from '../lib/router'
 import { manageUsers } from '../lib/users'
-import { rupees } from '../lib/format'
+import { rupeesShort, dateTime, downloadCsv } from '../lib/format'
 import Login from './Login'
 
 const GENERIC = { name: 'DhabaPOS', tagline: 'Platform owner console', logo_url: null }
-const blank = { name: '', slug: '', tagline: '', adminName: '', adminEmail: '', adminPassword: '' }
-const field = 'bg-surface-container-low rounded-lg px-space-md py-space-sm font-body-md text-body-md text-on-surface focus:outline-none w-full'
-const labelCls = 'flex flex-col gap-1 font-label-md text-label-md text-on-surface-variant'
 
-// Platform owner only: create and manage every shop
+const field =
+  'w-full bg-surface-container-low rounded-lg px-space-md py-2.5 font-body-md text-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary/30'
+const labelCls = 'flex flex-col gap-1 font-label-md text-label-md text-on-surface-variant'
+const btn =
+  'inline-flex items-center justify-center gap-2 px-space-md py-2 rounded-lg font-label-lg text-label-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
+const btnPrimary = `${btn} bg-primary text-on-primary hover:bg-primary-container`
+const btnGhost = `${btn} bg-surface-container text-on-surface hover:bg-surface-container-high`
+const btnDanger = `${btn} text-error hover:bg-error-container`
+const panel = 'bg-surface-container-lowest rounded-xl shadow-sm p-space-lg'
+
+const ACTION_LABELS = {
+  user_created: 'Staff added',
+  user_role_changed: 'Role changed',
+  user_active_changed: 'Staff activated or deactivated',
+  user_password_reset: 'Password reset',
+  users_cleared: 'Staff logins cleared',
+  tenant_data_cleared: 'Shop data cleared',
+}
+
+const CLEAR_OPTIONS = [
+  { id: 'inventory', label: 'Inventory items and stock history', note: 'Also clears recipes.' },
+  { id: 'recipes', label: 'Recipes', note: 'Dish-to-ingredient links only.' },
+  { id: 'menu', label: 'Menu items and categories', note: 'Also clears recipes. Old bills keep their dish names.' },
+  { id: 'bills', label: 'Bills and orders', note: 'Removes all sales history for this shop.' },
+  { id: 'users', label: 'Staff logins', note: 'Deletes every staff account of this shop. The platform owner is kept.' },
+]
+
+// Platform owner only
 export default function SuperAdmin() {
   const { session, profile, loading, signOut, signingOut } = useAuth()
   if (loading) return <main className="min-h-screen flex items-center justify-center">Loading...</main>
@@ -21,27 +46,31 @@ export default function SuperAdmin() {
     return (
       <main className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center">
         <p className="text-on-surface-variant">Only the platform owner can open this page.</p>
-        <button onClick={signOut} disabled={signingOut} className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border disabled:opacity-60">{signingOut && <Spinner />}Sign out</button>
+        <button onClick={signOut} disabled={signingOut} className={btnGhost}>
+          {signingOut && <Spinner />}
+          Sign out
+        </button>
       </main>
     )
   }
-  return <Console onSignOut={signOut} signingOut={signingOut} />
+  return <Console profile={profile} onSignOut={signOut} signingOut={signingOut} />
 }
 
-function Console({ onSignOut, signingOut }) {
+function Console({ profile, onSignOut, signingOut }) {
   const [shops, setShops] = useState([])
   const [audit, setAudit] = useState([])
-  const [form, setForm] = useState(blank)
+  const [search, setSearch] = useState('')
+  const [filter, setFilter] = useState('all')
+  const [logShop, setLogShop] = useState('all')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
   const [togglingId, setTogglingId] = useState(null)
-  const [clearingShop, setClearingShop] = useState(null)
+  const [modal, setModal] = useState(null) // 'create' | { type: 'edit' | 'clear', shop }
 
   async function load() {
     const [overview, log] = await Promise.all([
       supabase.rpc('tenant_overview'),
-      supabase.from('platform_audit').select('action, detail, tenant_id, created_at').order('created_at', { ascending: false }).limit(30),
+      supabase.from('platform_audit').select('action, detail, tenant_id, created_at').order('created_at', { ascending: false }).limit(60),
     ])
     if (overview.error) setError(overview.error.message)
     else
@@ -63,10 +92,346 @@ function Console({ onSignOut, signingOut }) {
     load()
   }, [])
 
-  async function createShop(e) {
+  const totals = useMemo(
+    () => ({
+      total: shops.length,
+      active: shops.filter((s) => s.is_active).length,
+      staff: shops.reduce((n, s) => n + s.staff, 0),
+      bills: shops.reduce((n, s) => n + s.bills, 0),
+      revenue: shops.reduce((n, s) => n + s.revenue, 0),
+    }),
+    [shops],
+  )
+
+  const attention = useMemo(() => {
+    const items = []
+    shops.filter((s) => !s.is_active).forEach((s) => items.push({ shop: s, text: 'Suspended. Staff cannot sign in.' }))
+    shops.filter((s) => s.is_active && s.staff === 0).forEach((s) => items.push({ shop: s, text: 'No staff accounts. Nobody can sign in.' }))
+    shops.filter((s) => s.is_active && s.staff > 0 && s.bills === 0).forEach((s) => items.push({ shop: s, text: 'No bills in the last 7 days.' }))
+    return items
+  }, [shops])
+
+  const visibleShops = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return shops.filter((s) => {
+      if (q && !s.name.toLowerCase().includes(q) && !s.slug.includes(q)) return false
+      if (filter === 'active') return s.is_active
+      if (filter === 'suspended') return !s.is_active
+      if (filter === 'quiet') return s.is_active && s.bills === 0
+      return true
+    })
+  }, [shops, search, filter])
+
+  const shopName = (id) => shops.find((s) => s.id === id)?.name ?? 'Unknown shop'
+  const visibleAudit = audit.filter((a) => logShop === 'all' || a.tenant_id === logShop).slice(0, 30)
+
+  async function toggleShop(shop) {
+    setError('')
+    setTogglingId(shop.id)
+    const { error: toggleError } = await supabase.from('tenants').update({ is_active: !shop.is_active }).eq('id', shop.id)
+    setTogglingId(null)
+    if (toggleError) setError(toggleError.message)
+    else {
+      setMessage(`${shop.name} ${shop.is_active ? 'suspended' : 'activated'}.`)
+      load()
+    }
+  }
+
+  function exportShops() {
+    downloadCsv(`shops-${new Date().toISOString().slice(0, 10)}.csv`, [
+      ['Shop', 'Code', 'Status', 'Staff', 'Bills (7 days)', 'Revenue (7 days)'],
+      ...shops.map((s) => [s.name, s.slug, s.is_active ? 'Active' : 'Suspended', s.staff, s.bills, s.revenue]),
+    ])
+  }
+
+  function afterChange(text) {
+    setMessage(text)
+    setError('')
+    setModal(null)
+    load()
+  }
+
+  return (
+    <main className="min-h-screen bg-surface">
+      <div className="max-w-7xl mx-auto w-full p-gutter flex flex-col gap-space-lg">
+        {/* Header */}
+        <header className="flex flex-wrap items-center justify-between gap-space-md">
+          <div className="flex items-center gap-space-md">
+            <div className="w-12 h-12 rounded-xl bg-primary flex items-center justify-center">
+              <Icon name="admin_panel_settings" filled className="text-on-primary text-[26px]" />
+            </div>
+            <div>
+              <h1 className="font-headline-lg text-headline-lg text-on-surface tracking-tight">Platform console</h1>
+              <p className="font-body-sm text-body-sm text-on-surface-variant">Signed in as {profile.full_name || 'Platform owner'}</p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-space-sm">
+            <button onClick={exportShops} className={btnGhost}>
+              <Icon name="download" className="text-[18px]" /> Export
+            </button>
+            <button onClick={() => navigate('/')} className={btnGhost}>
+              <Icon name="storefront" className="text-[18px]" /> Shop entry
+            </button>
+            <button onClick={() => setModal('create')} className={btnPrimary}>
+              <Icon name="add" className="text-[18px]" /> New shop
+            </button>
+            <button onClick={onSignOut} disabled={signingOut} className={btnGhost}>
+              {signingOut ? <Spinner /> : <Icon name="logout" className="text-[18px]" />} Sign out
+            </button>
+          </div>
+        </header>
+
+        {message && (
+          <div className="flex items-center justify-between gap-space-md rounded-lg bg-tertiary-fixed/40 text-on-tertiary-fixed px-space-md py-space-sm">
+            <span className="font-label-md text-label-md">{message}</span>
+            <button onClick={() => setMessage('')} className="p-1 rounded hover:bg-black/5" aria-label="Dismiss">
+              <Icon name="close" className="text-[18px]" />
+            </button>
+          </div>
+        )}
+        {error && <p className="rounded-lg bg-error-container text-on-error-container px-space-md py-space-sm text-sm">{error}</p>}
+
+        {/* Key numbers */}
+        <section className="grid grid-cols-2 lg:grid-cols-4 gap-space-md">
+          <Kpi icon="storefront" label="Active shops" value={`${totals.active} of ${totals.total}`} sub="shops live" tone="primary" />
+          <Kpi icon="groups" label="Staff accounts" value={totals.staff} sub="across all shops" tone="secondary" />
+          <Kpi icon="receipt_long" label="Bills (7 days)" value={totals.bills} sub="all shops" tone="tertiary" />
+          <Kpi icon="payments" label="Revenue (7 days)" value={rupeesShort(totals.revenue)} sub="all shops" tone="primary" />
+        </section>
+
+        {/* Needs attention */}
+        {attention.length > 0 && (
+          <section className="rounded-xl bg-primary-fixed/40 p-space-lg flex flex-col gap-space-sm">
+            <h2 className="font-headline-sm text-headline-sm text-on-surface flex items-center gap-2">
+              <Icon name="priority_high" className="text-primary text-[20px]" /> Needs attention
+            </h2>
+            <ul className="flex flex-col gap-1">
+              {attention.slice(0, 6).map((a) => (
+                <li key={a.shop.id + a.text} className="flex flex-wrap items-center justify-between gap-space-sm font-body-md text-body-md text-on-surface">
+                  <span>
+                    <strong>{a.shop.name}</strong> · {a.text}
+                  </span>
+                  <button onClick={() => setModal({ type: 'edit', shop: a.shop })} className="font-label-md text-label-md text-primary hover:underline">
+                    Review
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {/* Shops */}
+        <section className="flex flex-col gap-space-md">
+          <div className="flex flex-wrap items-center justify-between gap-space-md">
+            <h2 className="font-headline-md text-headline-md text-on-surface">Shops</h2>
+            <div className="flex flex-wrap items-center gap-space-sm">
+              <div className="relative">
+                <Icon name="search" className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-[18px]" />
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search shops"
+                  className="bg-surface-container-lowest rounded-lg pl-9 pr-3 py-2 font-body-md text-body-md w-56 shadow-sm focus:outline-none focus:ring-2 focus:ring-primary/30"
+                />
+              </div>
+              <div className="inline-flex p-1 bg-surface-container-low rounded-lg gap-1">
+                {[
+                  { id: 'all', label: 'All' },
+                  { id: 'active', label: 'Active' },
+                  { id: 'quiet', label: 'No sales' },
+                  { id: 'suspended', label: 'Suspended' },
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    onClick={() => setFilter(f.id)}
+                    className={`px-3 py-1.5 rounded-md font-label-md text-label-md transition-colors ${
+                      filter === f.id ? 'bg-surface-container-lowest text-on-surface shadow-sm' : 'text-on-surface-variant hover:text-on-surface'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {visibleShops.length === 0 ? (
+            <div className={`${panel} text-center text-on-surface-variant`}>
+              {shops.length === 0 ? 'No shops yet. Create the first one with New shop.' : 'No shops match these filters.'}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-space-md">
+              {visibleShops.map((s) => (
+                <ShopCard
+                  key={s.id}
+                  shop={s}
+                  toggling={togglingId === s.id}
+                  disabled={togglingId !== null}
+                  onOpen={() => navigate(`/${s.slug}`)}
+                  onEdit={() => setModal({ type: 'edit', shop: s })}
+                  onToggle={() => toggleShop(s)}
+                  onClear={() => setModal({ type: 'clear', shop: s })}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Activity */}
+        <section className={`${panel} flex flex-col gap-space-md`}>
+          <div className="flex flex-wrap items-center justify-between gap-space-md">
+            <div>
+              <h2 className="font-headline-sm text-headline-sm text-on-surface">Activity</h2>
+              <p className="font-body-sm text-body-sm text-on-surface-variant">Recent changes across the platform</p>
+            </div>
+            <select
+              value={logShop}
+              onChange={(e) => setLogShop(e.target.value)}
+              className="bg-surface-container-low rounded-lg px-space-md py-2 font-body-md text-body-md"
+            >
+              <option value="all">All shops</option>
+              {shops.map((s) => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+            </select>
+          </div>
+          {visibleAudit.length === 0 && <p className="text-on-surface-variant">Nothing logged yet.</p>}
+          <ul className="flex flex-col divide-y divide-surface-container">
+            {visibleAudit.map((a, i) => (
+              <li key={i} className="py-space-sm flex flex-wrap items-center justify-between gap-space-sm">
+                <div className="flex items-center gap-space-sm min-w-0">
+                  <span className="w-8 h-8 rounded-lg bg-surface-container-low flex items-center justify-center shrink-0">
+                    <Icon name={a.action.includes('clear') ? 'delete_sweep' : a.action.includes('password') ? 'key' : 'history'} className="text-[18px] text-primary" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-label-md text-label-md text-on-surface">{ACTION_LABELS[a.action] || a.action.replaceAll('_', ' ')}</p>
+                    <p className="font-body-sm text-body-sm text-on-surface-variant truncate">{a.tenant_id ? shopName(a.tenant_id) : 'Platform'}</p>
+                  </div>
+                </div>
+                <span className="font-label-sm text-label-sm text-on-surface-variant">{dateTime(a.created_at)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+
+      {modal === 'create' && <CreateShopDialog onClose={() => setModal(null)} onCreated={afterChange} />}
+      {modal?.type === 'edit' && <EditShopDialog shop={modal.shop} onClose={() => setModal(null)} onSaved={afterChange} />}
+      {modal?.type === 'clear' && <ClearDataDialog shop={modal.shop} onClose={() => setModal(null)} onDone={() => load()} />}
+    </main>
+  )
+}
+
+const TONES = {
+  primary: 'bg-primary-fixed text-primary',
+  secondary: 'bg-secondary-container text-on-secondary-container',
+  tertiary: 'bg-tertiary-fixed text-on-tertiary-fixed',
+}
+
+function Kpi({ icon, label, value, sub, tone }) {
+  return (
+    <div className={panel}>
+      <div className="flex items-center justify-between">
+        <span className="font-label-md text-label-md text-on-surface-variant">{label}</span>
+        <span className={`w-9 h-9 rounded-lg flex items-center justify-center ${TONES[tone]}`}>
+          <Icon name={icon} className="text-[20px]" />
+        </span>
+      </div>
+      <p className="font-headline-md text-headline-md text-on-surface mt-space-sm">{value}</p>
+      <p className="font-body-sm text-body-sm text-on-surface-variant">{sub}</p>
+    </div>
+  )
+}
+
+function StatusPill({ shop }) {
+  if (!shop.is_active) return <span className="px-2 py-0.5 rounded-full bg-error-container text-on-error-container font-label-sm text-label-sm">Suspended</span>
+  if (shop.staff === 0) return <span className="px-2 py-0.5 rounded-full bg-primary-fixed text-primary font-label-sm text-label-sm">No staff</span>
+  if (shop.bills === 0) return <span className="px-2 py-0.5 rounded-full bg-surface-container-high text-secondary font-label-sm text-label-sm">No sales (7d)</span>
+  return <span className="px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed font-label-sm text-label-sm">Active</span>
+}
+
+function ShopCard({ shop, toggling, disabled, onOpen, onEdit, onToggle, onClear }) {
+  return (
+    <article className={`rounded-xl p-space-md flex flex-col gap-space-md shadow-sm ${shop.is_active ? 'bg-surface-container-lowest' : 'bg-surface-container-low'}`}>
+      <div className="flex items-start justify-between gap-space-sm">
+        <div className="flex items-center gap-space-sm min-w-0">
+          <span className="w-11 h-11 shrink-0 rounded-xl bg-primary text-on-primary flex items-center justify-center font-headline-sm text-headline-sm">
+            {shop.name.charAt(0).toUpperCase()}
+          </span>
+          <div className="min-w-0">
+            <p className="font-headline-sm text-headline-sm text-on-surface truncate">{shop.name}</p>
+            <p className="font-body-sm text-body-sm text-on-surface-variant truncate">/{shop.slug}</p>
+          </div>
+        </div>
+        <StatusPill shop={shop} />
+      </div>
+
+      <div className="grid grid-cols-3 gap-space-xs bg-surface-container-low rounded-lg p-space-sm text-center">
+        <div>
+          <p className="font-label-sm text-label-sm text-on-surface-variant">Staff</p>
+          <p className="font-numeric-pos-md text-numeric-pos-md text-on-surface">{shop.staff}</p>
+        </div>
+        <div>
+          <p className="font-label-sm text-label-sm text-on-surface-variant">Bills 7d</p>
+          <p className="font-numeric-pos-md text-numeric-pos-md text-on-surface">{shop.bills}</p>
+        </div>
+        <div>
+          <p className="font-label-sm text-label-sm text-on-surface-variant">Revenue 7d</p>
+          <p className="font-numeric-pos-md text-numeric-pos-md text-on-surface">{rupeesShort(shop.revenue)}</p>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <button onClick={onOpen} className={`${btnPrimary} !py-1.5`}>
+          <Icon name="open_in_new" className="text-[16px]" /> Open
+        </button>
+        <button onClick={onEdit} className={`${btnGhost} !py-1.5`}>
+          <Icon name="edit" className="text-[16px]" /> Edit
+        </button>
+        <button onClick={onToggle} disabled={disabled} className={`${btnGhost} !py-1.5`}>
+          {toggling ? <Spinner className="text-[16px]" /> : <Icon name={shop.is_active ? 'pause_circle' : 'play_circle'} className="text-[16px]" />}
+          {shop.is_active ? 'Suspend' : 'Activate'}
+        </button>
+        <button onClick={onClear} className={`${btnDanger} !py-1.5 ml-auto`}>
+          <Icon name="delete_sweep" className="text-[16px]" /> Clear data
+        </button>
+      </div>
+    </article>
+  )
+}
+
+// Shared dialog frame
+function Modal({ title, subtitle, onClose, children, wide }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-space-md bg-inverse-surface/50" onClick={onClose}>
+      <div
+        className={`w-full ${wide ? 'max-w-2xl' : 'max-w-lg'} max-h-[90vh] overflow-y-auto rounded-xl bg-surface-container-lowest shadow-2xl`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-space-md px-space-lg pt-space-lg">
+          <div>
+            <h2 className="font-headline-sm text-headline-sm text-on-surface">{title}</h2>
+            {subtitle && <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">{subtitle}</p>}
+          </div>
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-surface-container-high" aria-label="Close">
+            <Icon name="close" className="text-[20px]" />
+          </button>
+        </div>
+        <div className="px-space-lg py-space-lg flex flex-col gap-space-md">{children}</div>
+      </div>
+    </div>
+  )
+}
+
+function CreateShopDialog({ onClose, onCreated }) {
+  const blank = { name: '', slug: '', tagline: '', adminName: '', adminEmail: '', adminPassword: '' }
+  const [form, setForm] = useState(blank)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function submit(e) {
     e.preventDefault()
     setError('')
-    setMessage('')
     const slug = form.slug.trim().toLowerCase()
     if (!/^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(slug) || RESERVED_SLUGS.includes(slug)) {
       return setError('Shop code: 3 to 40 letters, numbers or dashes, and not a reserved word.')
@@ -90,96 +455,25 @@ function Console({ onSignOut, signingOut }) {
         full_name: form.adminName.trim(),
         role: 'admin',
       })
-      setMessage(`Shop "${form.name.trim()}" created. Open it at /${slug}`)
-      setForm(blank)
+      onCreated(`Shop "${form.name.trim()}" created. Open it at /${slug}`)
     } catch (err) {
+      setBusy(false)
       setError(`The shop was created, but its Admin could not be added: ${err.message}`)
     }
-    setBusy(false)
-    load()
   }
-
-  async function toggleShop(shop) {
-    setError('')
-    setTogglingId(shop.id)
-    const { error: toggleError } = await supabase.from('tenants').update({ is_active: !shop.is_active }).eq('id', shop.id)
-    setTogglingId(null)
-    if (toggleError) setError(toggleError.message)
-    else load()
-  }
-
-  const shopName = (id) => shops.find((s) => s.id === id)?.name ?? 'Unknown shop'
 
   return (
-    <main className="min-h-screen bg-surface p-gutter flex flex-col gap-space-lg">
-      <header className="flex flex-wrap items-center justify-between gap-space-md">
-        <div>
-          <h1 className="font-headline-lg text-headline-lg text-on-surface">Platform console</h1>
-          <p className="font-body-md text-body-md text-on-surface-variant">
-            {shops.length} shops · {shops.filter((s) => s.is_active).length} active · {shops.reduce((n, s) => n + s.staff, 0)} staff
-          </p>
-        </div>
-        <div className="flex gap-space-sm">
-          <button onClick={() => navigate('/')} className="px-space-md py-2 rounded-lg bg-surface-container">Shop entry page</button>
-          <button onClick={onSignOut} disabled={signingOut} className="inline-flex items-center gap-2 px-space-md py-2 rounded-lg border disabled:opacity-60">{signingOut && <Spinner />}Sign out</button>
-        </div>
-      </header>
-
-      {message && <p className="text-sm text-success">{message}</p>}
-      {error && <p className="text-sm text-error">{error}</p>}
-
-      <section className="bg-surface-container-lowest rounded-xl shadow-sm overflow-x-auto">
-        <table className="min-w-full text-sm">
-          <thead className="bg-surface-container-low text-left text-on-surface-variant">
-            <tr>
-              <th className="px-space-lg py-space-sm">Shop</th>
-              <th className="px-space-lg py-space-sm">Code</th>
-              <th className="px-space-lg py-space-sm">Status</th>
-              <th className="px-space-lg py-space-sm">Staff</th>
-              <th className="px-space-lg py-space-sm">Bills (7 days)</th>
-              <th className="px-space-lg py-space-sm">Revenue (7 days)</th>
-              <th className="px-space-lg py-space-sm">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shops.map((s) => (
-              <tr key={s.id} className="border-t border-surface-container">
-                <td className="px-space-lg py-space-sm font-semibold">{s.name}</td>
-                <td className="px-space-lg py-space-sm">/{s.slug}</td>
-                <td className="px-space-lg py-space-sm">{s.is_active ? 'Active' : 'Suspended'}</td>
-                <td className="px-space-lg py-space-sm">{s.staff}</td>
-                <td className="px-space-lg py-space-sm">{s.bills}</td>
-                <td className="px-space-lg py-space-sm">{rupees(s.revenue)}</td>
-                <td className="px-space-lg py-space-sm">
-                  <div className="flex gap-2">
-                    <button onClick={() => navigate(`/${s.slug}`)} className="px-3 py-1 rounded-lg bg-surface-container hover:bg-surface-container-high">Open</button>
-                    <button onClick={() => setClearingShop(s)} className="px-3 py-1 rounded-lg text-error hover:bg-error-container">Clear data</button>
-                    <button onClick={() => toggleShop(s)} disabled={togglingId !== null} className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-surface-container hover:bg-surface-container-high disabled:opacity-50">
-                      {togglingId === s.id && <Spinner className="text-[16px]" />}
-                      {s.is_active ? 'Suspend' : 'Activate'}
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-            {shops.length === 0 && (
-              <tr><td className="px-space-lg py-space-md text-on-surface-variant" colSpan={7}>No shops yet.</td></tr>
-            )}
-          </tbody>
-        </table>
-      </section>
-
-      <form onSubmit={createShop} className="bg-surface-container-lowest rounded-xl shadow-sm p-space-lg grid gap-space-md md:grid-cols-3">
-        <h2 className="md:col-span-3 font-headline-md text-headline-md text-on-surface">Create a shop</h2>
+    <Modal title="New shop" subtitle="Creates the shop and its first Admin. You can add more staff later." onClose={busy ? () => {} : onClose} wide>
+      <form onSubmit={submit} className="grid gap-space-md md:grid-cols-2">
         <label className={labelCls}>
           Shop name
           <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={field} />
         </label>
         <label className={labelCls}>
-          Shop code (used in the web address)
+          Shop code (web address)
           <input required value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} placeholder="e.g. newdhaba" className={field} />
         </label>
-        <label className={labelCls}>
+        <label className={`${labelCls} md:col-span-2`}>
           Tagline
           <input value={form.tagline} onChange={(e) => setForm({ ...form, tagline: e.target.value })} className={field} />
         </label>
@@ -191,48 +485,101 @@ function Console({ onSignOut, signingOut }) {
           First Admin email
           <input required type="email" value={form.adminEmail} onChange={(e) => setForm({ ...form, adminEmail: e.target.value })} className={field} />
         </label>
-        <label className={labelCls}>
-          Temporary password
+        <label className={`${labelCls} md:col-span-2`}>
+          Temporary password (at least 8 characters)
           <input required minLength={8} value={form.adminPassword} onChange={(e) => setForm({ ...form, adminPassword: e.target.value })} className={field} />
         </label>
-        <div className="md:col-span-3 flex justify-end">
-          <button disabled={busy} className="inline-flex items-center gap-2 px-space-lg py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg hover:bg-primary-container disabled:opacity-50">
+        {error && <p className="md:col-span-2 text-sm text-error">{error}</p>}
+        <div className="md:col-span-2 flex justify-end gap-space-sm">
+          <button type="button" onClick={onClose} disabled={busy} className={btnGhost}>Cancel</button>
+          <button disabled={busy} className={btnPrimary}>
             {busy && <Spinner />}
             {busy ? 'Creating...' : 'Create shop'}
           </button>
         </div>
       </form>
-
-      <section className="bg-surface-container-lowest rounded-xl shadow-sm p-space-lg flex flex-col gap-space-sm">
-        <h2 className="font-headline-md text-headline-md text-on-surface">Activity log</h2>
-        {audit.length === 0 && <p className="text-on-surface-variant">Nothing logged yet.</p>}
-        {audit.map((a, i) => (
-          <p key={i} className="font-body-sm text-body-sm text-on-surface-variant">
-            {new Date(a.created_at).toLocaleString('en-IN')} · {a.action.replaceAll('_', ' ')} · {a.tenant_id ? shopName(a.tenant_id) : 'platform'}
-          </p>
-        ))}
-      </section>
-
-      {clearingShop && (
-        <ClearDataDialog
-          shop={clearingShop}
-          onClose={() => setClearingShop(null)}
-          onDone={() => load()}
-        />
-      )}
-    </main>
+    </Modal>
   )
 }
 
-const CLEAR_OPTIONS = [
-  { id: 'inventory', label: 'Inventory items and stock history', note: 'Also clears recipes.' },
-  { id: 'recipes', label: 'Recipes', note: 'Dish-to-ingredient links only.' },
-  { id: 'menu', label: 'Menu items and categories', note: 'Also clears recipes. Old bills keep their dish names.' },
-  { id: 'bills', label: 'Bills and orders', note: 'Removes all sales history for this shop.' },
-  { id: 'users', label: 'Staff logins', note: 'Deletes every staff account of this shop. The platform owner is kept.' },
-]
+function EditShopDialog({ shop, onClose, onSaved }) {
+  const [form, setForm] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
 
-// Platform owner only: clear chosen data for one shop. The shop itself and its branding stay.
+  useEffect(() => {
+    supabase
+      .from('tenants')
+      .select('name, tagline, address, gstin, primary_color, logo_url')
+      .eq('id', shop.id)
+      .single()
+      .then(({ data, error: loadError }) => {
+        if (loadError) setError(loadError.message)
+        else setForm({ ...data, address: data.address ?? '', gstin: data.gstin ?? '', tagline: data.tagline ?? '' })
+      })
+  }, [shop.id])
+
+  async function save(e) {
+    e.preventDefault()
+    setError('')
+    setBusy(true)
+    const { error: saveError } = await supabase.rpc('update_tenant_branding', {
+      p_tenant: shop.id,
+      p_name: form.name,
+      p_tagline: form.tagline,
+      p_logo_url: form.logo_url,
+      p_primary_color: form.primary_color,
+      p_address: form.address,
+      p_gstin: form.gstin,
+    })
+    setBusy(false)
+    if (saveError) return setError(saveError.message)
+    onSaved(`${form.name} details saved.`)
+  }
+
+  return (
+    <Modal title={`Edit ${shop.name}`} subtitle={`Shop code /${shop.slug} stays the same.`} onClose={onClose} wide>
+      {!form ? (
+        <p className="text-on-surface-variant flex items-center gap-2"><Spinner /> Loading details...</p>
+      ) : (
+        <form onSubmit={save} className="grid gap-space-md md:grid-cols-2">
+          <label className={labelCls}>
+            Shop name
+            <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={field} />
+          </label>
+          <label className={labelCls}>
+            Tagline
+            <input value={form.tagline} onChange={(e) => setForm({ ...form, tagline: e.target.value })} className={field} />
+          </label>
+          <label className={`${labelCls} md:col-span-2`}>
+            Address
+            <input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className={field} />
+          </label>
+          <label className={labelCls}>
+            GSTIN
+            <input value={form.gstin} onChange={(e) => setForm({ ...form, gstin: e.target.value })} className={field} />
+          </label>
+          <label className={labelCls}>
+            Brand colour
+            <div className="flex items-center gap-2">
+              <input type="color" value={form.primary_color} onChange={(e) => setForm({ ...form, primary_color: e.target.value })} className="h-11 w-14 rounded-lg bg-surface-container-low p-1" />
+              <span className="font-body-md text-body-md text-on-surface">{form.primary_color}</span>
+            </div>
+          </label>
+          {error && <p className="md:col-span-2 text-sm text-error">{error}</p>}
+          <div className="md:col-span-2 flex justify-end gap-space-sm">
+            <button type="button" onClick={onClose} className={btnGhost}>Cancel</button>
+            <button disabled={busy} className={btnPrimary}>
+              {busy && <Spinner />}
+              {busy ? 'Saving...' : 'Save details'}
+            </button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  )
+}
+
 function ClearDataDialog({ shop, onClose, onDone }) {
   const [picked, setPicked] = useState({})
   const [typed, setTyped] = useState('')
@@ -270,41 +617,34 @@ function ClearDataDialog({ shop, onClose, onDone }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-space-md" onClick={onClose}>
-      <div className="bg-surface-container-lowest rounded-xl shadow-xl w-full max-w-lg p-space-lg flex flex-col gap-space-md max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-        <div>
-          <h2 className="font-headline-sm text-headline-sm text-on-surface">Clear data for {shop.name}</h2>
-          <p className="font-body-sm text-body-sm text-error">This cannot be undone. The shop, its branding and its settings stay.</p>
-        </div>
-
-        <div className="flex flex-col gap-2">
-          {CLEAR_OPTIONS.map((o) => (
-            <label key={o.id} className="flex items-start gap-3 p-space-sm rounded-lg bg-surface-container-low cursor-pointer">
-              <input type="checkbox" className="mt-1" checked={!!picked[o.id]} onChange={(e) => setPicked({ ...picked, [o.id]: e.target.checked })} />
-              <span className="flex flex-col">
-                <span className="font-label-lg text-label-lg text-on-surface">{o.label}</span>
-                <span className="font-body-sm text-body-sm text-on-surface-variant">{o.note}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-
-        <label className={labelCls}>
-          Type <strong className="text-on-surface">{shop.slug}</strong> to confirm
-          <input value={typed} onChange={(e) => setTyped(e.target.value)} className={field} placeholder={shop.slug} />
-        </label>
-
-        {error && <p className="text-sm text-error">{error}</p>}
-        {result && <p className="text-sm text-success">{result}</p>}
-
-        <div className="flex justify-end gap-space-sm">
-          <button onClick={onClose} className="px-space-md py-2.5 rounded-lg bg-surface-container">Close</button>
-          <button onClick={clear} disabled={!ready} className="inline-flex items-center gap-2 px-space-md py-2.5 rounded-lg bg-error text-on-error disabled:opacity-40">
-            {busy && <Spinner />}
-            Clear selected data
-          </button>
-        </div>
+    <Modal title={`Clear data for ${shop.name}`} subtitle="This cannot be undone. The shop, its branding and settings stay." onClose={busy ? () => {} : onClose}>
+      <div className="flex flex-col gap-2">
+        {CLEAR_OPTIONS.map((o) => (
+          <label key={o.id} className={`flex items-start gap-3 p-space-sm rounded-lg cursor-pointer ${picked[o.id] ? 'bg-error-container/40' : 'bg-surface-container-low'}`}>
+            <input type="checkbox" className="mt-1 accent-[var(--color-error)]" checked={!!picked[o.id]} onChange={(e) => setPicked({ ...picked, [o.id]: e.target.checked })} />
+            <span className="flex flex-col">
+              <span className="font-label-lg text-label-lg text-on-surface">{o.label}</span>
+              <span className="font-body-sm text-body-sm text-on-surface-variant">{o.note}</span>
+            </span>
+          </label>
+        ))}
       </div>
-    </div>
+
+      <label className={labelCls}>
+        Type <strong className="text-on-surface">{shop.slug}</strong> to confirm
+        <input value={typed} onChange={(e) => setTyped(e.target.value)} className={field} placeholder={shop.slug} />
+      </label>
+
+      {error && <p className="text-sm text-error">{error}</p>}
+      {result && <p className="text-sm text-success">{result}</p>}
+
+      <div className="flex justify-end gap-space-sm">
+        <button onClick={onClose} disabled={busy} className={btnGhost}>Close</button>
+        <button onClick={clear} disabled={!ready} className="inline-flex items-center gap-2 px-space-md py-2 rounded-lg bg-error text-on-error font-label-lg text-label-lg disabled:opacity-40">
+          {busy && <Spinner />}
+          Clear selected data
+        </button>
+      </div>
+    </Modal>
   )
 }
