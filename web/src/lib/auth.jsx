@@ -12,18 +12,25 @@ export function AuthProvider({ children }) {
   const [profile, setProfile] = useState(null)
   const [loading, setLoading] = useState(true)
   const [signingOut, setSigningOut] = useState(false)
+  const [profileLoading, setProfileLoading] = useState(false)
+  const [profileError, setProfileError] = useState(false)
 
   async function loadProfile(userId) {
     if (!userId) {
       setProfile(null)
+      setProfileError(false)
       return
     }
+    setProfileLoading(true)
     const { data, error } = await supabase
       .from('profiles')
       .select('id, full_name, role, is_active, tenant_id, is_platform_admin')
       .eq('id', userId)
       .single()
     setProfile(error ? null : data)
+    // PGRST116 = no profile row (really not set up). Anything else is a failed request.
+    setProfileError(!!error && error.code !== 'PGRST116')
+    setProfileLoading(false)
   }
 
   useEffect(() => {
@@ -37,6 +44,8 @@ export function AuthProvider({ children }) {
       setLoading(false)
     })
     const { data: listener } = supabase.auth.onAuthStateChange(async (_event, newSession) => {
+      // Mark the profile as loading before the session is set, so no screen flashes "not set up"
+      if (newSession) setProfileLoading(true)
       setSession(newSession)
       await loadProfile(newSession?.user?.id)
     })
@@ -82,6 +91,8 @@ export function AuthProvider({ children }) {
     loading,
     signIn: (email, password) => supabase.auth.signInWithPassword({ email, password }),
     signingOut,
+    profileLoading,
+    profileError,
     signOut: async () => {
       setSigningOut(true)
       try {

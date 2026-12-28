@@ -34,7 +34,7 @@ function Message({ title, children, action }) {
 
 // One shop at /:slug. Loads the shop's branding, checks the signed-in user belongs to it, then shows the app.
 export default function ShopApp({ slug, page }) {
-  const { session, profile, loading, signOut, signingOut } = useAuth()
+  const { session, profile, profileLoading, profileError, loading, signOut, signingOut } = useAuth()
   const [branding, setBranding] = useState(undefined) // undefined = loading, null = no such shop
   const [shop, setShop] = useState(null)
   const [shopState, setShopState] = useState('idle') // idle | loading | ok | denied
@@ -110,6 +110,19 @@ export default function ShopApp({ slug, page }) {
   }
 
   if (!session) return <Login branding={branding} />
+
+  if (profileLoading) return <ScreenLoader label={t("Loading your account...")} />
+
+  if (!profile && profileError) {
+    return (
+      <Message
+        title={t("Couldn't load your account")}
+        action={<button onClick={() => window.location.reload()} className="px-4 py-2 rounded-lg bg-primary text-on-primary">{t("Try again")}</button>}
+      >
+        {t("Check your internet connection and try again.")}
+      </Message>
+    )
+  }
 
   if (!profile) {
     return (
