@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useAuth } from '../lib/auth'
+import { BRAND } from '../brand'
 
 export default function Login() {
   const { signIn } = useAuth()
@@ -18,25 +19,40 @@ export default function Login() {
   }
 
   return (
-    <main className="min-h-screen bg-amber-50 flex items-center justify-center p-6">
-      <form onSubmit={handleSubmit} className="w-full max-w-sm bg-white rounded-xl shadow p-6 flex flex-col gap-4">
-        <h1 className="text-2xl font-bold text-amber-900">Sign in</h1>
-        <label className="flex flex-col gap-1 text-sm">
+    <main className="min-h-screen flex items-center justify-center p-6">
+      <form onSubmit={handleSubmit} className="w-full max-w-sm bg-white rounded-2xl shadow-xl p-8 flex flex-col gap-5">
+        <div className="flex flex-col items-center gap-3 text-center">
+          <div className="w-14 h-14 rounded-2xl bg-brand flex items-center justify-center text-white font-display text-xl font-extrabold">
+            D
+          </div>
+          <div>
+            <h1 className="font-display text-3xl font-extrabold text-ink">
+              Dhaba<span className="text-brand-accent">POS</span>
+            </h1>
+            <p className="text-sm text-muted mt-1">{BRAND.tagline}</p>
+          </div>
+        </div>
+
+        <label className="flex flex-col gap-1 text-sm font-medium text-muted">
           Email
           <input type="email" required autoComplete="username" value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="border rounded px-3 py-2" />
+            placeholder="you@example.com"
+            className="bg-surface rounded-lg px-4 py-3 text-ink placeholder:text-muted/60 outline-none focus:ring-2 focus:ring-brand-accent" />
         </label>
-        <label className="flex flex-col gap-1 text-sm">
+
+        <label className="flex flex-col gap-1 text-sm font-medium text-muted">
           Password
           <input type="password" required autoComplete="current-password" value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="border rounded px-3 py-2" />
+            className="bg-surface rounded-lg px-4 py-3 text-ink outline-none focus:ring-2 focus:ring-brand-accent" />
         </label>
+
         {error && <p className="text-sm text-red-600">{error}</p>}
+
         <button type="submit" disabled={busy}
-          className="bg-amber-700 text-white rounded px-4 py-2 font-medium disabled:opacity-60">
-          {busy ? 'Signing in...' : 'Sign in'}
+          className="bg-brand hover:bg-brand-strong text-white rounded-lg px-4 py-3 font-display font-bold shadow disabled:opacity-60">
+          {busy ? 'Signing in...' : 'Sign In  →'}
         </button>
       </form>
     </main>

@@ -35,9 +35,9 @@ function App() {
   ]
 
   return (
-    <div className="min-h-screen bg-amber-50">
-      <header className="bg-amber-800 text-white px-6 py-3 flex items-center justify-between">
-        <span className="font-bold">Dhaba Billing &amp; Inventory</span>
+    <div className="min-h-screen bg-surface">
+      <header className="bg-brand text-white px-6 py-3 flex items-center justify-between">
+        <span className="font-display text-lg font-extrabold">Dhaba<span className="text-brand-soft">POS</span></span>
         <div className="flex items-center gap-4 text-sm">
           <span>{profile.full_name || session.user.email} · {ROLE_LABELS[profile.role]}</span>
           <button onClick={signOut} className="border border-white/60 rounded px-3 py-1">Sign out</button>
@@ -46,7 +46,7 @@ function App() {
       <nav className="bg-white border-b px-6 flex gap-4">
         {tabs.map((t) => (
           <button key={t.id} onClick={() => setPage(t.id)}
-            className={`py-3 ${page === t.id ? 'font-semibold border-b-2 border-amber-700' : ''}`}>
+            className={`py-3 ${page === t.id ? 'font-semibold border-b-2 border-brand' : ''}`}>
             {t.label}
           </button>
         ))}

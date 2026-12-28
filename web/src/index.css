@@ -1,1 +1,23 @@
 @import "tailwindcss";
+
+/* Brand tokens. Change colours and fonts here and the whole app follows. */
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
+
+  --color-brand: #8d4b00;
+  --color-brand-strong: #6e3900;
+  --color-brand-accent: #d97706;
+  --color-brand-soft: #ffdcc3;
+  --color-brand-tint: #fff4e8;
+  --color-surface: #faf8ff;
+  --color-ink: #131b2e;
+  --color-muted: #554336;
+  --color-success: #006948;
+}
+
+body {
+  background-color: var(--color-surface);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+}

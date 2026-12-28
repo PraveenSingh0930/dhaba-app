@@ -30,15 +30,15 @@ export default function Users({ me }) {
 
   return (
     <section className="flex flex-col gap-4">
-      <h2 className="text-xl font-semibold text-amber-900">Users</h2>
+      <h2 className="text-xl font-semibold text-brand-strong">Users</h2>
       <p className="text-sm text-gray-600">
         New login accounts are created in the Supabase dashboard (Authentication → Users → Add user).
         Their profile is created automatically with the Employee role. Change roles here.
       </p>
       {error && <p className="text-sm text-red-600">{error}</p>}
-      <div className="overflow-x-auto bg-white rounded-xl shadow">
+      <div className="overflow-x-auto bg-white rounded-xl shadow-sm">
         <table className="min-w-full text-sm">
-          <thead className="bg-amber-100 text-left">
+          <thead className="bg-brand-tint text-left">
             <tr>
               <th className="px-4 py-2">Name</th>
               <th className="px-4 py-2">Email</th>

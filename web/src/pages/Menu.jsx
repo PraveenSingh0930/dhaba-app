@@ -146,13 +146,13 @@ export default function Menu({ me }) {
 
   return (
     <section className="flex flex-col gap-6">
-      <h2 className="text-xl font-semibold text-amber-900">Menu</h2>
+      <h2 className="text-xl font-semibold text-brand-strong">Menu</h2>
       {!editable && <p className="text-sm text-gray-600">You can view the menu. Only Managers and above can change it.</p>}
       {message && <p className="text-sm text-green-700">{message}</p>}
       {error && <p className="text-sm text-red-600">{error}</p>}
 
       <div className="grid gap-6 md:grid-cols-2">
-        <div className="bg-white rounded-xl shadow p-4 flex flex-col gap-3">
+        <div className="bg-white rounded-xl shadow-sm p-4 flex flex-col gap-3">
           <h3 className="font-semibold">Categories</h3>
           <ul className="flex flex-col gap-2 text-sm">
             {categories.map((c) => (
@@ -171,24 +171,24 @@ export default function Menu({ me }) {
             <form onSubmit={addCategory} className="flex gap-2">
               <input value={newCategory} onChange={(e) => setNewCategory(e.target.value)} placeholder="New category"
                 className="border rounded px-3 py-1 flex-1" />
-              <button className="bg-amber-700 text-white rounded px-3 py-1">Add</button>
+              <button className="bg-brand text-white rounded px-3 py-1">Add</button>
             </form>
           )}
         </div>
 
         {editable && (
-          <div className="bg-white rounded-xl shadow p-4 flex flex-col gap-3">
+          <div className="bg-white rounded-xl shadow-sm p-4 flex flex-col gap-3">
             <h3 className="font-semibold">Import many items</h3>
             <p className="text-xs text-gray-600">One item per line: category,item,price,tax percent,unit. Example: Cold drinks,Thums Up 300 ml,40,5,bottle</p>
             <textarea value={csv} onChange={(e) => setCsv(e.target.value)} rows={6}
               className="border rounded px-3 py-2 text-sm font-mono" />
-            <button onClick={importCsv} className="bg-amber-700 text-white rounded px-3 py-1 self-start">Import</button>
+            <button onClick={importCsv} className="bg-brand text-white rounded px-3 py-1 self-start">Import</button>
           </div>
         )}
       </div>
 
       {editable && (
-        <form onSubmit={saveItem} className="bg-white rounded-xl shadow p-4 grid gap-3 md:grid-cols-6 items-end">
+        <form onSubmit={saveItem} className="bg-white rounded-xl shadow-sm p-4 grid gap-3 md:grid-cols-6 items-end">
           <label className="flex flex-col text-sm md:col-span-2">Item name
             <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })}
               className="border rounded px-3 py-1" />
@@ -213,7 +213,7 @@ export default function Menu({ me }) {
               className="border rounded px-3 py-1" />
           </label>
           <div className="flex gap-2 md:col-span-6">
-            <button className="bg-amber-700 text-white rounded px-4 py-1">{form.id ? 'Update item' : 'Add item'}</button>
+            <button className="bg-brand text-white rounded px-4 py-1">{form.id ? 'Update item' : 'Add item'}</button>
             {form.id && <button type="button" onClick={() => setForm(emptyItem)} className="border rounded px-4 py-1">Cancel</button>}
           </div>
         </form>
@@ -226,9 +226,9 @@ export default function Menu({ me }) {
             {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </label>
-        <div className="overflow-x-auto bg-white rounded-xl shadow">
+        <div className="overflow-x-auto bg-white rounded-xl shadow-sm">
           <table className="min-w-full text-sm">
-            <thead className="bg-amber-100 text-left">
+            <thead className="bg-brand-tint text-left">
               <tr>
                 <th className="px-4 py-2">Item</th>
                 <th className="px-4 py-2">Category</th>
