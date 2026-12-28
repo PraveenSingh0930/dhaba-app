@@ -9,7 +9,7 @@ export default function Users({ me }) {
   async function load() {
     const { data, error } = await supabase
       .from('profiles')
-      .select('id, full_name, role, is_active')
+      .select('id, full_name, email, role, is_active')
       .order('created_at')
     if (error) setError(error.message)
     else setRows(data)
@@ -41,6 +41,7 @@ export default function Users({ me }) {
           <thead className="bg-amber-100 text-left">
             <tr>
               <th className="px-4 py-2">Name</th>
+              <th className="px-4 py-2">Email</th>
               <th className="px-4 py-2">Role</th>
               <th className="px-4 py-2">Status</th>
               <th className="px-4 py-2">Actions</th>
@@ -52,6 +53,7 @@ export default function Users({ me }) {
               return (
                 <tr key={row.id} className="border-t">
                   <td className="px-4 py-2">{row.full_name || '(no name)'}</td>
+                  <td className="px-4 py-2">{row.email || '-'}</td>
                   <td className="px-4 py-2">
                     <select
                       value={row.role}
