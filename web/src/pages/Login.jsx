@@ -1,11 +1,14 @@
 import { useState } from 'react'
 import { useAuth } from '../lib/auth'
 import { BRAND } from '../brand'
+import Icon from '../components/Icon'
 
+// Password login only (no PIN, no Cashier/Owner tabs), as agreed.
 export default function Login() {
   const { signIn } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -19,42 +22,80 @@ export default function Login() {
   }
 
   return (
-    <main className="min-h-screen flex items-center justify-center p-6">
-      <form onSubmit={handleSubmit} className="w-full max-w-sm bg-white rounded-2xl shadow-xl p-8 flex flex-col gap-5">
-        <div className="flex flex-col items-center gap-3 text-center">
-          <div className="w-14 h-14 rounded-2xl bg-brand flex items-center justify-center text-white font-display text-xl font-extrabold">
-            D
+    <main className="w-full min-h-screen flex flex-col justify-center items-center p-gutter bg-surface">
+      <div className="flex flex-col w-full items-center justify-center py-space-xl">
+        <div className="relative w-full max-w-md bg-surface-container-lowest rounded-xl shadow-xl p-8 sm:p-10 flex flex-col items-center">
+          <div className="absolute -top-10 left-1/2 -translate-x-1/2 w-48 h-16 bg-primary/10 rounded-full blur-2xl pointer-events-none" />
+          <div className="flex flex-col items-center text-center mb-8">
+            <div className="w-14 h-14 rounded-full bg-primary flex items-center justify-center shadow-md mb-3">
+              <Icon name="restaurant" filled className="text-on-primary text-3xl" />
+            </div>
+            <h1 className="font-headline-lg text-headline-lg text-on-surface tracking-tight">{BRAND.name}</h1>
+            <p className="font-body-md text-body-md text-on-surface-variant mt-1">{BRAND.tagline}</p>
           </div>
-          <div>
-            <h1 className="font-display text-3xl font-extrabold text-ink">
-              Dhaba<span className="text-brand-accent">POS</span>
-            </h1>
-            <p className="text-sm text-muted mt-1">{BRAND.tagline}</p>
+
+          <form onSubmit={handleSubmit} className="w-full flex flex-col gap-5">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="login-email" className="font-label-md text-label-md text-on-surface-variant">Email</label>
+              <div className="relative flex items-center">
+                <Icon name="badge" className="absolute left-3.5 text-secondary text-xl pointer-events-none" />
+                <input
+                  id="login-email"
+                  type="email"
+                  required
+                  autoComplete="username"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="w-full h-12 pl-11 pr-4 bg-surface-container-low text-on-surface font-body-lg text-body-lg rounded-lg placeholder:text-secondary/60 focus:outline-none focus:bg-surface-container-lowest transition-colors"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="login-password" className="font-label-md text-label-md text-on-surface-variant">Password</label>
+              <div className="relative flex items-center">
+                <Icon name="key" className="absolute left-3.5 text-secondary text-xl pointer-events-none" />
+                <input
+                  id="login-password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full h-12 pl-11 pr-12 bg-surface-container-low text-on-surface font-body-lg text-body-lg rounded-lg focus:outline-none focus:bg-surface-container-lowest transition-colors"
+                />
+                <button
+                  type="button"
+                  aria-label="Show or hide password"
+                  onClick={() => setShowPassword((s) => !s)}
+                  className="absolute right-0 top-0 bottom-0 px-3.5 flex items-center justify-center text-secondary hover:text-on-surface transition-colors"
+                >
+                  <Icon name={showPassword ? 'visibility_off' : 'visibility'} className="text-xl" />
+                </button>
+              </div>
+            </div>
+
+            {error && <p className="text-sm text-error">{error}</p>}
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full mt-2 py-3.5 px-6 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-headline-sm text-headline-sm transition-all active:scale-[0.99] flex items-center justify-center gap-2 shadow-md hover:shadow-lg disabled:opacity-60"
+            >
+              <span>{busy ? 'Signing in...' : 'Sign In'}</span>
+              <Icon name="arrow_forward" className="text-xl" />
+            </button>
+          </form>
+
+          <div className="mt-6 flex flex-col items-center gap-4 text-center">
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-container text-secondary font-label-sm text-label-sm">
+              <span className="inline-block w-2 h-2 rounded-full bg-tertiary animate-pulse" />
+              <span>DhabaPOS {BRAND.version}</span>
+            </div>
           </div>
         </div>
-
-        <label className="flex flex-col gap-1 text-sm font-medium text-muted">
-          Email
-          <input type="email" required autoComplete="username" value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@example.com"
-            className="bg-surface rounded-lg px-4 py-3 text-ink placeholder:text-muted/60 outline-none focus:ring-2 focus:ring-brand-accent" />
-        </label>
-
-        <label className="flex flex-col gap-1 text-sm font-medium text-muted">
-          Password
-          <input type="password" required autoComplete="current-password" value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="bg-surface rounded-lg px-4 py-3 text-ink outline-none focus:ring-2 focus:ring-brand-accent" />
-        </label>
-
-        {error && <p className="text-sm text-red-600">{error}</p>}
-
-        <button type="submit" disabled={busy}
-          className="bg-brand hover:bg-brand-strong text-white rounded-lg px-4 py-3 font-display font-bold shadow disabled:opacity-60">
-          {busy ? 'Signing in...' : 'Sign In  →'}
-        </button>
-      </form>
+      </div>
     </main>
   )
 }

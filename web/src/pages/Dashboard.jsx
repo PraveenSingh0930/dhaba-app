@@ -1,93 +1,322 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { rupees, localDate, startOfLocalDay } from '../lib/format'
+import Icon from '../components/Icon'
+import { rupees, rupeesShort, dateTime, qty as fmtQty } from '../lib/format'
 
-export default function Dashboard() {
-  const [today, setToday] = useState({ count: 0, total: 0, byMethod: { upi: 0, cash: 0, card: 0 } })
-  const [top, setTop] = useState([])
-  const [low, setLow] = useState([])
+const RANGES = [
+  { id: 'today', label: 'Today' },
+  { id: 'yesterday', label: 'Yesterday' },
+  { id: 'week', label: 'Last 7D' },
+]
+
+const PAY = {
+  upi: { label: 'UPI', icon: 'qr_code_2', bar: 'bg-primary' },
+  cash: { label: 'Cash', icon: 'payments', bar: 'bg-secondary' },
+  card: { label: 'Card', icon: 'credit_card', bar: 'bg-surface-dim' },
+}
+
+// Local midnight, offset in days from today
+function dayStart(offset) {
+  const d = new Date()
+  d.setHours(0, 0, 0, 0)
+  d.setDate(d.getDate() + offset)
+  return d
+}
+
+// Current window and the previous window to compare against
+function windowsFor(range) {
+  const now = new Date()
+  if (range === 'yesterday') return { start: dayStart(-1), end: dayStart(0), prevStart: dayStart(-2), prevEnd: dayStart(-1) }
+  if (range === 'week') return { start: dayStart(-6), end: now, prevStart: dayStart(-13), prevEnd: dayStart(-6) }
+  return { start: dayStart(0), end: now, prevStart: dayStart(-1), prevEnd: dayStart(0) }
+}
+
+const sumOf = (rows, key) => rows.reduce((s, r) => s + Number(r[key]), 0)
+
+export default function Dashboard({ onNavigate }) {
+  const [range, setRange] = useState('today')
+  const [orders, setOrders] = useState([])
+  const [stock, setStock] = useState([])
   const [error, setError] = useState('')
+
+  async function load() {
+    setError('')
+    const w = windowsFor(range)
+    const [o, s] = await Promise.all([
+      supabase
+        .from('orders')
+        .select('id, bill_no, order_type, table_label, grand_total, payment_method, status, created_at, order_items(item_name, qty, line_total)')
+        .gte('created_at', w.prevStart.toISOString())
+        .lt('created_at', w.end.toISOString())
+        .order('created_at', { ascending: false })
+        .limit(2000),
+      supabase.from('ingredients').select('name, unit, current_qty, low_threshold').eq('is_active', true),
+    ])
+    if (o.error || s.error) return setError((o.error || s.error).message)
+    setOrders(o.data)
+    setStock(s.data)
+  }
 
   useEffect(() => {
     load()
-  }, [])
+  }, [range])
 
-  async function load() {
-    const [o, sold, alerts] = await Promise.all([
-      supabase.from('orders').select('grand_total, payment_method').gte('created_at', startOfLocalDay(localDate(0))),
-      supabase.from('order_items').select('item_name, qty, line_total, orders!inner(created_at)')
-        .gte('orders.created_at', startOfLocalDay(localDate(6))),
-      supabase.from('low_stock_ingredients').select('name, current_qty, unit, low_threshold').order('name'),
-    ])
-    const err = o.error || sold.error || alerts.error
-    if (err) return setError(err.message)
+  const stats = useMemo(() => {
+    const w = windowsFor(range)
+    const at = (r) => new Date(r.created_at)
+    const cur = orders.filter((r) => at(r) >= w.start && at(r) < w.end)
+    const prev = orders.filter((r) => at(r) >= w.prevStart && at(r) < w.prevEnd)
+    const paid = cur.filter((r) => r.status === 'paid')
+    const prevPaid = prev.filter((r) => r.status === 'paid')
 
-    const byMethod = { upi: 0, cash: 0, card: 0 }
-    let total = 0
-    o.data.forEach((r) => {
-      total += Number(r.grand_total)
-      byMethod[r.payment_method] += Number(r.grand_total)
-    })
-    setToday({ count: o.data.length, total, byMethod })
+    const revenue = sumOf(paid, 'grand_total')
+    const prevRevenue = sumOf(prevPaid, 'grand_total')
+    const change = prevRevenue > 0 ? ((revenue - prevRevenue) / prevRevenue) * 100 : null
+    const cancelled = cur.filter((r) => r.status === 'cancelled').length
+    const dineIn = paid.filter((r) => r.order_type === 'dine_in').length
 
-    const totals = {}
-    sold.data.forEach((i) => {
-      const t = totals[i.item_name] || { name: i.item_name, qty: 0, amount: 0 }
-      t.qty += i.qty
-      t.amount += Number(i.line_total)
-      totals[i.item_name] = t
-    })
-    setTop(Object.values(totals).sort((a, b) => b.amount - a.amount).slice(0, 5))
-    setLow(alerts.data)
-  }
+    const mix = { upi: 0, cash: 0, card: 0 }
+    paid.forEach((r) => { mix[r.payment_method] += Number(r.grand_total) })
 
-  const average = today.count ? today.total / today.count : 0
+    const hours = Array.from({ length: 16 }, (_, k) => k + 8) // 8 AM to 11 PM
+    const hourly = hours.map((h) => paid.filter((r) => at(r).getHours() === h).reduce((s, r) => s + Number(r.grand_total), 0))
+
+    const dishes = {}
+    paid.forEach((r) =>
+      r.order_items.forEach((i) => {
+        const d = (dishes[i.item_name] ||= { name: i.item_name, qty: 0, amount: 0 })
+        d.qty += i.qty
+        d.amount += Number(i.line_total)
+      }),
+    )
+    const top = Object.values(dishes).sort((a, b) => b.amount - a.amount).slice(0, 5)
+
+    const low = stock.filter((i) => Number(i.current_qty) >= 0 && Number(i.current_qty) <= Number(i.low_threshold))
+    const negative = stock.filter((i) => Number(i.current_qty) < 0)
+
+    return {
+      revenue, change, bills: paid.length, cancelled, dineIn, takeaway: paid.length - dineIn,
+      average: paid.length ? revenue / paid.length : 0,
+      mix, hours, hourly, top, recent: cur.slice(0, 4), low, negative,
+    }
+  }, [orders, stock, range])
+
+  const maxHour = Math.max(1, ...stats.hourly)
 
   return (
-    <section className="flex flex-col gap-6">
-      <h2 className="font-display text-xl font-bold text-brand-strong">Today</h2>
-      {error && <p className="text-sm text-red-600">{error}</p>}
+    <section className="flex flex-col gap-space-lg max-w-7xl mx-auto w-full">
+      {error && <p className="text-sm text-error">{error}</p>}
 
-      <div className="grid gap-4 md:grid-cols-4">
-        <Card label="Sales today" value={rupees(today.total)} />
-        <Card label="Bills today" value={today.count} />
-        <Card label="Average bill" value={rupees(average)} />
-        <Card label="UPI / Cash / Card"
-          value={`${rupees(today.byMethod.upi)} / ${rupees(today.byMethod.cash)} / ${rupees(today.byMethod.card)}`} small />
-      </div>
-
-      <div className="grid gap-6 md:grid-cols-2">
-        <div className="bg-white rounded-xl shadow-sm p-4">
-          <h3 className="font-semibold mb-3">Top items (last 7 days)</h3>
-          {top.length === 0 && <p className="text-sm text-gray-500">No sales yet.</p>}
-          {top.map((t) => (
-            <div key={t.name} className="flex justify-between text-sm py-1 border-t first:border-t-0">
-              <span>{t.name} <span className="text-muted">× {t.qty}</span></span>
-              <span>{rupees(t.amount)}</span>
-            </div>
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-space-sm bg-surface-container-lowest p-space-md rounded-xl shadow-sm">
+        <div className="flex items-center gap-space-sm">
+          <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
+            <Icon name="insights" className="text-[24px]" />
+          </div>
+          <div>
+            <h2 className="font-headline-sm text-headline-sm text-on-surface">Shift Intelligence</h2>
+            <p className="font-body-sm text-body-sm text-on-surface-variant">Live sales and stock for this terminal</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-space-xs self-end sm:self-auto">
+          <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider mr-space-xs">Range</span>
+          {RANGES.map((r) => (
+            <button
+              key={r.id}
+              onClick={() => setRange(r.id)}
+              className={`font-label-md text-label-md px-space-md py-1.5 rounded-lg transition-colors ${range === r.id ? 'bg-primary text-on-primary shadow-sm' : 'bg-surface-container-low text-on-surface hover:bg-surface-container-high'}`}
+            >
+              {r.label}
+            </button>
           ))}
         </div>
+      </div>
 
-        <div className="bg-white rounded-xl shadow-sm p-4">
-          <h3 className="font-semibold mb-3">Low stock alerts</h3>
-          {low.length === 0 && <p className="text-sm text-success">All stock is above its alert level.</p>}
-          {low.map((i) => (
-            <div key={i.name} className="flex justify-between text-sm py-1 border-t first:border-t-0">
-              <span className="font-semibold text-red-600">{i.name}</span>
-              <span>{Number(i.current_qty)} {i.unit} left (alert at {Number(i.low_threshold)})</span>
+      {/* KPIs */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-space-md">
+        <div className="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex flex-col justify-between relative overflow-hidden">
+          <div className="flex items-center justify-between">
+            <span className="font-label-md text-label-md text-on-surface-variant">Revenue</span>
+            {stats.change !== null && (
+              <span className={`inline-flex items-center gap-0.5 font-label-sm text-label-sm px-2 py-0.5 rounded-full ${stats.change >= 0 ? 'text-tertiary bg-tertiary-fixed/40' : 'text-error bg-error-container'}`}>
+                <Icon name={stats.change >= 0 ? 'arrow_upward' : 'arrow_downward'} className="text-[14px]" />
+                {Math.abs(stats.change).toFixed(0)}%
+              </span>
+            )}
+          </div>
+          <div className="my-space-sm">
+            <div className="font-numeric-pos-lg text-numeric-pos-lg text-on-surface tracking-tight">{rupeesShort(Math.round(stats.revenue))}</div>
+            <span className="font-body-sm text-body-sm text-on-surface-variant">{stats.change === null ? 'No sales in the previous period' : 'Compared with the previous period'}</span>
+          </div>
+        </div>
+
+        <div className="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="font-label-md text-label-md text-on-surface-variant">Bills settled</span>
+            {stats.cancelled > 0 && <span className="font-label-sm text-label-sm text-error bg-error-container px-2 py-0.5 rounded-full">{stats.cancelled} cancelled</span>}
+          </div>
+          <div className="my-space-sm">
+            <div className="font-numeric-pos-lg text-numeric-pos-lg text-on-surface tracking-tight">{stats.bills} <span className="font-headline-sm text-headline-sm font-normal text-on-surface-variant">bills</span></div>
+            <span className="font-body-sm text-body-sm text-on-surface-variant">Average bill: <strong className="font-label-md text-on-surface">{rupeesShort(Math.round(stats.average))}</strong></span>
+          </div>
+          <div className="flex items-center justify-between text-on-surface-variant font-label-sm text-label-sm pt-space-xs">
+            <span>Dine-in: {stats.dineIn}</span>
+            <span>Takeaway: {stats.takeaway}</span>
+          </div>
+        </div>
+
+        <div className={`bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex flex-col justify-between border-l-4 ${stats.low.length + stats.negative.length ? 'border-error' : 'border-tertiary'}`}>
+          <div className="flex items-center justify-between">
+            <span className="font-label-md text-label-md text-error font-semibold flex items-center gap-1">
+              <Icon name="warning" className="text-[16px] text-error" />
+              Stock attention
+            </span>
+            <button onClick={() => onNavigate('inventory')} className="font-label-sm text-label-sm text-primary hover:underline flex items-center">
+              Restock <Icon name="chevron_right" className="text-[14px]" />
+            </button>
+          </div>
+          <div className="my-space-sm">
+            <div className="font-numeric-pos-lg text-numeric-pos-lg text-error tracking-tight">{stats.low.length + stats.negative.length} <span className="font-headline-sm text-headline-sm font-normal text-on-surface-variant">items</span></div>
+            <div className="flex items-center gap-space-xs mt-1">
+              <span className="bg-error-container text-on-error-container font-label-sm text-label-sm px-2 py-0.5 rounded">{stats.negative.length} negative</span>
+              <span className="bg-primary-fixed text-on-primary-fixed-variant font-label-sm text-label-sm px-2 py-0.5 rounded">{stats.low.length} low</span>
             </div>
-          ))}
+          </div>
+          <span className="font-body-sm text-body-sm text-on-surface-variant truncate">
+            {[...stats.negative, ...stats.low].slice(0, 3).map((i) => i.name).join(', ') || 'All stock is above its alert level'}
+          </span>
+        </div>
+
+        <div className="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="font-label-md text-label-md text-on-surface-variant">Payment mix</span>
+            <Icon name="account_balance_wallet" className="text-[18px] text-on-surface-variant" />
+          </div>
+          <div className="my-space-xs">
+            <div className="h-2.5 w-full bg-surface-container rounded-full overflow-hidden flex">
+              {Object.keys(PAY).map((k) => {
+                const pct = stats.revenue ? (stats.mix[k] / stats.revenue) * 100 : 0
+                return <div key={k} className={`${PAY[k].bar} h-full`} style={{ width: `${pct}%` }} title={`${PAY[k].label}: ${pct.toFixed(0)}%`} />
+              })}
+            </div>
+          </div>
+          <div className="flex items-center justify-between font-label-sm text-label-sm text-on-surface-variant pt-space-xs">
+            {Object.keys(PAY).map((k) => {
+              const pct = stats.revenue ? (stats.mix[k] / stats.revenue) * 100 : 0
+              return (
+                <span key={k} className="flex items-center gap-1">
+                  <span className={`w-2 h-2 rounded-full ${PAY[k].bar}`} />
+                  {PAY[k].label} {pct.toFixed(0)}%
+                </span>
+              )
+            })}
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
+        <div className="lg:col-span-7 flex flex-col gap-space-lg">
+          <div className="bg-surface-container-lowest p-space-lg rounded-xl shadow-sm">
+            <div className="flex items-center justify-between mb-space-md">
+              <div>
+                <h3 className="font-headline-sm text-headline-sm text-on-surface">Hourly revenue</h3>
+                <p className="font-body-sm text-body-sm text-on-surface-variant">Sales by hour of the day</p>
+              </div>
+            </div>
+            <div className="flex items-end gap-1 h-44">
+              {stats.hourly.map((v, idx) => (
+                <div key={stats.hours[idx]} className="flex-1 flex flex-col items-center justify-end h-full" title={`${stats.hours[idx]}:00 • ${rupees(v)}`}>
+                  <div className="w-full bg-primary rounded-t" style={{ height: `${(v / maxHour) * 100}%`, minHeight: v > 0 ? '2px' : '0' }} />
+                </div>
+              ))}
+            </div>
+            <div className="flex gap-1 mt-1">
+              {stats.hours.map((h) => (
+                <span key={h} className="flex-1 text-center font-label-sm text-label-sm text-on-surface-variant">{h % 2 === 0 ? h : ''}</span>
+              ))}
+            </div>
+          </div>
+
+          <div className="bg-surface-container-lowest p-space-lg rounded-xl shadow-sm">
+            <div className="flex items-center justify-between mb-space-md">
+              <div>
+                <h3 className="font-headline-sm text-headline-sm text-on-surface">Recent bills</h3>
+                <p className="font-body-sm text-body-sm text-on-surface-variant">Latest bills in this range</p>
+              </div>
+              <button onClick={() => onNavigate('orders')} className="font-label-md text-label-md text-primary hover:text-primary-container flex items-center gap-0.5">
+                View all <Icon name="arrow_forward" className="text-[16px]" />
+              </button>
+            </div>
+            <div className="flex flex-col divide-y divide-surface-container">
+              {stats.recent.map((r) => (
+                <div key={r.id} className="py-space-sm flex items-center justify-between px-space-xs rounded-lg">
+                  <div className="flex items-center gap-space-md min-w-0">
+                    <div className="w-10 h-10 rounded-lg bg-surface-container flex flex-col items-center justify-center font-label-md text-on-surface leading-none shrink-0">
+                      <span className="text-[10px] uppercase text-on-surface-variant">{r.order_type === 'dine_in' ? 'Table' : 'Parcel'}</span>
+                      <span className="font-bold text-[13px]">{r.order_type === 'dine_in' ? (r.table_label || '-') : 'TK'}</span>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-space-xs">
+                        <span className={`font-label-lg text-label-lg ${r.status === 'cancelled' ? 'line-through text-secondary' : 'text-on-surface'}`}>Bill #{r.bill_no}</span>
+                        {r.status === 'cancelled' && <span className="text-[11px] text-error">Cancelled</span>}
+                      </div>
+                      <span className="font-body-sm text-body-sm text-on-surface-variant truncate block">{r.order_items.map((i) => `${i.item_name} x${i.qty}`).join(', ')}</span>
+                    </div>
+                  </div>
+                  <div className="text-right flex flex-col items-end shrink-0">
+                    <span className="font-numeric-pos-md text-numeric-pos-md text-on-surface">{rupeesShort(r.grand_total)}</span>
+                    <span className="inline-flex items-center gap-1 font-label-sm text-label-sm text-on-surface-variant">
+                      {PAY[r.payment_method].label} • {new Date(r.created_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                  </div>
+                </div>
+              ))}
+              {stats.recent.length === 0 && <p className="text-sm text-on-surface-variant py-space-sm">No bills in this range yet.</p>}
+            </div>
+          </div>
+        </div>
+
+        <div className="lg:col-span-5 flex flex-col gap-space-lg">
+          <div className="bg-surface-container-lowest p-space-lg rounded-xl shadow-sm">
+            <div className="flex items-center justify-between mb-space-md">
+              <div>
+                <h3 className="font-headline-sm text-headline-sm text-on-surface">Top selling dishes</h3>
+                <p className="font-body-sm text-body-sm text-on-surface-variant">Ranked by revenue in this range</p>
+              </div>
+              <Icon name="local_fire_department" className="text-primary text-[20px]" />
+            </div>
+            <div className="flex flex-col gap-space-md">
+              {stats.top.map((d, idx) => (
+                <div key={d.name} className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-space-xs">
+                      <span className="font-label-md text-label-md w-5 text-on-surface-variant font-bold">{idx + 1}</span>
+                      <span className="font-label-lg text-label-lg text-on-surface">{d.name}</span>
+                      <span className="font-label-sm text-label-sm text-on-surface-variant bg-surface-container px-1.5 py-0.5 rounded">{fmtQty(d.qty)} sold</span>
+                    </div>
+                    <span className="font-numeric-pos-md text-numeric-pos-md text-on-surface">{rupeesShort(Math.round(d.amount))}</span>
+                  </div>
+                  <div className="w-full bg-surface-container h-2 rounded-full overflow-hidden">
+                    <div className="bg-primary h-full rounded-full" style={{ width: `${(d.amount / stats.top[0].amount) * 100}%` }} />
+                  </div>
+                </div>
+              ))}
+              {stats.top.length === 0 && <p className="text-sm text-on-surface-variant">No sales in this range yet.</p>}
+            </div>
+          </div>
+
+          <div className="bg-surface-container-lowest p-space-lg rounded-xl shadow-sm">
+            <h3 className="font-headline-sm text-headline-sm text-on-surface mb-space-sm">Low and negative stock</h3>
+            {stats.low.length + stats.negative.length === 0 && <p className="text-sm text-success">Everything is above its alert level.</p>}
+            {[...stats.negative, ...stats.low].map((i) => (
+              <div key={i.name} className="flex justify-between text-sm py-1 border-t border-surface-container first:border-t-0">
+                <span className={Number(i.current_qty) < 0 ? 'font-semibold text-error' : 'font-semibold text-primary'}>{i.name}</span>
+                <span className="text-on-surface-variant">{fmtQty(i.current_qty)} {i.unit} (alert at {fmtQty(i.low_threshold)})</span>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </section>
-  )
-}
-
-function Card({ label, value, small }) {
-  return (
-    <div className="bg-white rounded-xl shadow-sm p-4">
-      <div className="text-sm text-muted">{label}</div>
-      <div className={`font-display font-bold text-brand-strong ${small ? 'text-base' : 'text-2xl'} mt-1`}>{value}</div>
-    </div>
   )
 }

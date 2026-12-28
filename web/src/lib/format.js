@@ -34,3 +34,9 @@ export function downloadCsv(filename, rows) {
   a.click()
   URL.revokeObjectURL(url)
 }
+
+// Whole rupees print without decimals, as in the design (₹260, not ₹260.00)
+export const rupeesShort = (n) =>
+  Number.isInteger(Number(n)) ? '₹' + Number(n).toLocaleString('en-IN') : rupees(n)
+
+export const qty = (n) => Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 3 })

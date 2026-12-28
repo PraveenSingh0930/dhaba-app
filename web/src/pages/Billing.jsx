@@ -1,42 +1,60 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { rupees, dateTime } from '../lib/format'
+import Icon from '../components/Icon'
+import Receipt from '../components/Receipt'
+import { BRAND } from '../brand'
+import { rupees, rupeesShort } from '../lib/format'
+import { buildItemStock } from '../lib/stock'
 
 const PAYMENTS = [
-  { value: 'upi', label: 'UPI / QR' },
-  { value: 'cash', label: 'Cash' },
-  { value: 'card', label: 'Card' },
+  { value: 'upi', label: 'UPI / QR', icon: 'qr_code_2' },
+  { value: 'cash', label: 'Cash', icon: 'payments' },
+  { value: 'card', label: 'Card', icon: 'credit_card' },
 ]
 
-export default function Billing() {
+export default function Billing({ me }) {
   const [categories, setCategories] = useState([])
   const [items, setItems] = useState([])
-  const [search, setSearch] = useState('')
+  const [recipes, setRecipes] = useState([])
+  const [ingredients, setIngredients] = useState([])
+  const [units, setUnits] = useState({})
   const [category, setCategory] = useState('all')
-  const [cart, setCart] = useState({}) // menu item id -> quantity
-  const [orderType, setOrderType] = useState('takeaway')
+  const [search, setSearch] = useState('')
+  const [cart, setCart] = useState({})
+  const [orderType, setOrderType] = useState('dine_in')
   const [table, setTable] = useState('')
   const [deduct, setDeduct] = useState(true)
-  const [payment, setPayment] = useState('cash')
+  const [payment, setPayment] = useState('upi')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [receipt, setReceipt] = useState(null)
+  const [message, setMessage] = useState('')
+  const [bill, setBill] = useState(null) // last saved bill, shown on the receipt
 
   async function load() {
-    const [c, m] = await Promise.all([
+    const [c, m, r, i, u] = await Promise.all([
       supabase.from('categories').select('id, name, sort_order').eq('is_active', true).order('sort_order').order('name'),
       supabase.from('menu_items').select('id, name, price, tax_percent, unit, category_id').eq('is_active', true).order('name'),
+      supabase.from('recipes').select('menu_item_id, ingredient_id, qty, unit'),
+      supabase.from('ingredients').select('id, name, unit, current_qty').eq('is_active', true),
+      supabase.from('units').select('code, factor'),
     ])
-    if (c.error || m.error) return setError((c.error || m.error).message)
+    const err = c.error || m.error || r.error || i.error || u.error
+    if (err) return setError(err.message)
     setCategories(c.data)
     setItems(m.data)
+    setRecipes(r.data)
+    setIngredients(i.data)
+    setUnits(Object.fromEntries(u.data.map((x) => [x.code, Number(x.factor)])))
   }
 
   useEffect(() => {
     load()
   }, [])
 
+  const itemStock = useMemo(() => buildItemStock(recipes, ingredients, units), [recipes, ingredients, units])
   const byId = useMemo(() => Object.fromEntries(items.map((i) => [i.id, i])), [items])
+  const categoryName = useMemo(() => Object.fromEntries(categories.map((c) => [c.id, c.name])), [categories])
+
   const lines = Object.entries(cart)
     .filter(([itemId, qty]) => qty > 0 && byId[itemId])
     .map(([itemId, qty]) => ({ item: byId[itemId], qty }))
@@ -46,6 +64,17 @@ export default function Billing() {
   const tax = lines.reduce((sum, l) => sum + Math.round(Number(l.item.price) * l.qty * Number(l.item.tax_percent)) / 100, 0)
   const grand = Math.round(subtotal + tax)
   const roundOff = grand - (subtotal + tax)
+
+  const draft = lines.length
+    ? {
+        billNo: null,
+        lines: lines.map((l) => ({ name: l.item.name, qty: l.qty, price: Number(l.item.price), amount: Number(l.item.price) * l.qty })),
+        subtotal, tax, roundOff, total: grand,
+        orderType, table: table.trim(), payment, deducted: deduct,
+        when: new Date(), cashier: me.full_name,
+      }
+    : null
+  const shown = draft || bill
 
   const visible = items.filter((i) => {
     if (category !== 'all' && i.category_id !== category) return false
@@ -61,9 +90,20 @@ export default function Billing() {
     })
   }
 
+  function stockLabel(item) {
+    const s = itemStock[item.id]
+    return s === undefined ? 'Always ready' : `Stock: ${s}`
+  }
+
+  function outOfStock(item) {
+    const s = itemStock[item.id]
+    return deduct && s !== undefined && s <= 0
+  }
+
   async function generateBill() {
     setError('')
-    if (!lines.length) return setError('Add at least one item.')
+    setMessage('')
+    if (!draft) return setError('Add at least one item.')
     if (orderType === 'dine_in' && !table.trim()) return setError('Enter the table number for dine-in.')
     setBusy(true)
     const { data, error } = await supabase.rpc('create_bill', {
@@ -76,155 +116,272 @@ export default function Billing() {
     setBusy(false)
     if (error) return setError(error.message)
     const row = data[0]
-    setReceipt({
-      billNo: row.out_bill_no,
-      total: row.out_grand_total,
-      lines: lines.map((l) => ({ name: l.item.name, qty: l.qty, price: Number(l.item.price), amount: Number(l.item.price) * l.qty })),
-      subtotal,
-      tax,
-      roundOff,
-      orderType,
-      table: table.trim(),
-      payment,
-      deducted: deduct,
-      when: new Date().toISOString(),
-    })
+    setBill({ ...draft, billNo: row.out_bill_no, total: Number(row.out_grand_total), when: new Date() })
     setCart({})
     setTable('')
+    setMessage(`Bill #${row.out_bill_no} saved`)
     load()
+    setTimeout(() => window.print(), 300)
+  }
+
+  function shareWhatsApp() {
+    if (!shown) return
+    const text = [
+      BRAND.shop,
+      shown.billNo ? `Bill #${shown.billNo}` : 'Draft bill',
+      ...shown.lines.map((l) => `${l.name} x${l.qty} = ${rupees(l.amount)}`),
+      `Total: ${rupees(shown.total)}`,
+    ].join('\n')
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank')
   }
 
   return (
-    <section className="grid gap-6 lg:grid-cols-3">
-      {/* Menu */}
-      <div className="lg:col-span-2 flex flex-col gap-4">
-        <div className="flex flex-wrap gap-2 items-center">
-          <input placeholder="Search menu" value={search} onChange={(e) => setSearch(e.target.value)}
-            className="border rounded-lg px-3 py-2 flex-1 min-w-48 bg-white" />
-          <button onClick={() => setCategory('all')}
-            className={`rounded-full px-3 py-1 text-sm border ${category === 'all' ? 'bg-brand text-white' : 'bg-white'}`}>All</button>
-          {categories.map((c) => (
-            <button key={c.id} onClick={() => setCategory(c.id)}
-              className={`rounded-full px-3 py-1 text-sm border ${category === c.id ? 'bg-brand text-white' : 'bg-white'}`}>
-              {c.name}
-            </button>
-          ))}
+    <section className="flex flex-col gap-space-lg">
+      {/* Page header */}
+      <div className="flex flex-wrap items-center justify-between gap-space-md">
+        <div className="flex items-center gap-space-md">
+          <div className="p-space-xs bg-primary-fixed rounded-xl flex items-center justify-center">
+            <Icon name="point_of_sale" className="text-primary text-[28px]" />
+          </div>
+          <div>
+            <div className="flex items-center gap-space-xs">
+              <h1 className="font-headline-lg text-headline-lg text-on-surface tracking-tight">Express Counter POS</h1>
+              <span className="bg-tertiary-fixed text-on-tertiary-fixed font-label-sm text-label-sm px-space-xs py-0.5 rounded-full uppercase tracking-wider">Fast Lane</span>
+            </div>
+            <p className="font-body-sm text-body-sm text-on-surface-variant">Live stock • 80mm thermal receipts</p>
+          </div>
         </div>
-        {error && <p className="text-sm text-red-600">{error}</p>}
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {visible.map((i) => (
-            <button key={i.id} onClick={() => setQty(i.id, (cart[i.id] || 0) + 1)}
-              className="bg-white rounded-xl shadow-sm p-4 text-left hover:ring-2 hover:ring-brand-accent">
-              <div className="font-semibold text-ink">{i.name}</div>
-              <div className="text-sm text-muted">per {i.unit}</div>
-              <div className="flex justify-between items-center mt-3">
-                <span className="font-display font-bold text-brand">{rupees(i.price)}</span>
-                <span className="text-sm bg-brand-tint text-brand-strong rounded px-2 py-0.5">
-                  {cart[i.id] ? `In cart: ${cart[i.id]}` : 'Add +'}
-                </span>
+        <div className="flex items-center gap-space-sm bg-surface-container-lowest p-space-xs rounded-xl shadow-sm">
+          <div className="flex items-center gap-space-xs px-space-sm py-1 bg-surface-container-low rounded-lg">
+            <Icon name="table_restaurant" className="text-primary text-[18px]" />
+            <span className="font-label-md text-label-md text-on-surface">{orderType === 'dine_in' && table.trim() ? `Table ${table.trim()}` : 'Takeaway'}</span>
+          </div>
+          <div className="h-4 w-px bg-surface-variant" />
+          <div className="flex items-center gap-space-xs px-space-sm py-1">
+            <Icon name="inventory_2" className={`text-[18px] ${deduct ? 'text-tertiary-container' : 'text-secondary'}`} />
+            <span className={`font-label-md text-label-md ${deduct ? 'text-tertiary-container' : 'text-secondary'}`}>{deduct ? 'Live Stock Active' : 'Stock Untracked'}</span>
+          </div>
+          <div className="h-4 w-px bg-surface-variant" />
+          <button
+            onClick={() => { setCart({}); setTable('') }}
+            className="px-space-sm py-1 font-label-md text-label-md text-secondary hover:text-error transition-colors flex items-center gap-1"
+          >
+            <Icon name="restart_alt" className="text-[16px]" /> Reset
+          </button>
+        </div>
+      </div>
+
+      {(error || message) && (
+        <p className={`text-sm ${error ? 'text-error' : 'text-success'}`}>{error || message}</p>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
+        {/* Menu */}
+        <section className="lg:col-span-5 flex flex-col gap-space-md">
+          <div className="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex flex-col gap-space-sm">
+            <div className="relative w-full">
+              <Icon name="search" className="absolute left-space-md top-1/2 -translate-y-1/2 text-on-surface-variant text-[20px]" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search dishes (e.g. Roti, Paneer, Chicken)..."
+                className="w-full bg-surface-container-low text-on-surface placeholder:text-on-surface-variant pl-10 pr-space-md py-space-sm rounded-lg font-body-md text-body-md focus:outline-none focus:bg-surface-container-high transition-colors"
+              />
+            </div>
+            <div className="flex items-center gap-space-xs overflow-x-auto pb-1">
+              <button
+                onClick={() => setCategory('all')}
+                className={`px-space-md py-1.5 rounded-lg font-label-md text-label-md whitespace-nowrap transition-all ${category === 'all' ? 'bg-primary text-on-primary shadow-sm' : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container-high'}`}
+              >
+                All Items ({items.length})
+              </button>
+              {categories.map((c) => (
+                <button
+                  key={c.id}
+                  onClick={() => setCategory(c.id)}
+                  className={`px-space-md py-1.5 rounded-lg font-label-md text-label-md whitespace-nowrap transition-all ${category === c.id ? 'bg-primary text-on-primary shadow-sm' : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container-high'}`}
+                >
+                  {c.name}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-space-sm">
+            {visible.map((i) => {
+              const out = outOfStock(i)
+              return (
+                <div
+                  key={i.id}
+                  className={`bg-surface-container-lowest p-space-md rounded-xl shadow-sm hover:shadow-md transition-all flex flex-col justify-between ${out ? 'opacity-50' : ''}`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="h-3 w-3 rounded-full bg-tertiary" />
+                      <span className="font-label-sm text-label-sm text-on-surface-variant bg-surface-container-low px-1.5 py-0.5 rounded">{stockLabel(i)}</span>
+                    </div>
+                    <h3 className="font-headline-sm text-headline-sm text-on-surface leading-snug">{i.name}</h3>
+                    <p className="font-body-sm text-body-sm text-on-surface-variant line-clamp-1">{categoryName[i.category_id]}</p>
+                  </div>
+                  <div className="flex items-center justify-between mt-space-md pt-space-xs">
+                    <span className="font-numeric-pos-md text-numeric-pos-md text-on-surface">{rupeesShort(i.price)}</span>
+                    <button
+                      onClick={() => setQty(i.id, (cart[i.id] || 0) + 1)}
+                      disabled={out}
+                      className="bg-primary-fixed hover:bg-primary text-on-primary-fixed hover:text-on-primary px-space-md py-1.5 rounded-lg font-label-md text-label-md flex items-center gap-1 transition-colors disabled:cursor-not-allowed"
+                    >
+                      <Icon name="add" className="text-[16px]" /> Add
+                    </button>
+                  </div>
+                </div>
+              )
+            })}
+            {visible.length === 0 && <p className="col-span-2 text-sm text-on-surface-variant">No items. Add them in the Menu tab.</p>}
+          </div>
+        </section>
+
+        {/* Cart */}
+        <section className="lg:col-span-4 bg-surface-container-lowest rounded-xl shadow-sm flex flex-col overflow-hidden">
+          <div className="p-space-md bg-surface-container-low/60 flex items-center justify-between">
+            <div className="flex items-center gap-space-xs bg-surface-container p-1 rounded-lg">
+              <button
+                onClick={() => setOrderType('dine_in')}
+                className={`px-space-md py-1 rounded-md font-label-md text-label-md transition-all ${orderType === 'dine_in' ? 'bg-surface-container-lowest text-on-surface shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}`}
+              >
+                Dine-In
+              </button>
+              <button
+                onClick={() => setOrderType('takeaway')}
+                className={`px-space-md py-1 rounded-md font-label-md text-label-md transition-all ${orderType === 'takeaway' ? 'bg-surface-container-lowest text-on-surface shadow-sm' : 'text-on-surface-variant hover:text-on-surface'}`}
+              >
+                Takeaway
+              </button>
+            </div>
+            <span className="font-label-sm text-label-sm text-primary uppercase font-bold tracking-wider">Active Cart</span>
+          </div>
+
+          {orderType === 'dine_in' && (
+            <div className="px-space-md pt-space-sm">
+              <input
+                value={table}
+                onChange={(e) => setTable(e.target.value)}
+                placeholder="Table number (e.g. T-04 or 4)"
+                className="w-full bg-surface-container-low rounded-lg px-space-md py-space-xs font-body-md text-body-md focus:outline-none focus:bg-surface-container"
+              />
+            </div>
+          )}
+
+          <div className="px-space-md py-space-xs bg-tertiary-fixed/30 flex items-center justify-between mt-space-sm">
+            <label className="flex items-center gap-space-xs cursor-pointer select-none">
+              <input type="checkbox" checked={deduct} onChange={(e) => setDeduct(e.target.checked)} className="w-4 h-4 rounded accent-primary" />
+              <span className="font-label-md text-label-md text-on-surface">Deduct kitchen stock</span>
+            </label>
+            <span className={`font-label-sm text-label-sm px-2 py-0.5 rounded-full font-medium ${deduct ? 'bg-tertiary-container text-on-tertiary' : 'bg-surface-container-high text-secondary'}`}>
+              {deduct ? 'Auto-Sync On' : 'Auto-Sync Off'}
+            </span>
+          </div>
+
+          <div className="p-space-md flex flex-col gap-space-sm max-h-[340px] overflow-y-auto">
+            {lines.length === 0 && <p className="text-sm text-on-surface-variant">Tap a dish to add it to the cart.</p>}
+            {lines.map((l) => (
+              <div key={l.item.id} className="flex items-center justify-between gap-space-xs p-space-xs bg-surface-container-low rounded-lg">
+                <div className="flex items-center gap-space-xs min-w-0 flex-1">
+                  <span className="h-2 w-2 rounded-full bg-tertiary shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-label-md text-label-md text-on-surface truncate">{l.item.name}</p>
+                    <p className="font-body-sm text-body-sm text-on-surface-variant">{rupeesShort(l.item.price)} each</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-space-xs shrink-0">
+                  <div className="flex items-center bg-surface-container-lowest rounded-lg p-0.5">
+                    <button onClick={() => setQty(l.item.id, l.qty - 1)} className="w-7 h-7 flex items-center justify-center rounded text-on-surface hover:bg-surface-container-high transition-colors">
+                      <Icon name="remove" className="text-[14px]" />
+                    </button>
+                    <span className="w-6 text-center font-label-md text-label-md text-on-surface">{l.qty}</span>
+                    <button onClick={() => setQty(l.item.id, l.qty + 1)} className="w-7 h-7 flex items-center justify-center rounded text-on-surface hover:bg-surface-container-high transition-colors">
+                      <Icon name="add" className="text-[14px]" />
+                    </button>
+                  </div>
+                  <span className="font-label-md text-label-md text-on-surface w-14 text-right">{rupeesShort(Number(l.item.price) * l.qty)}</span>
+                </div>
               </div>
-            </button>
-          ))}
-          {visible.length === 0 && <p className="text-gray-500">No items. Add them in the Menu tab.</p>}
-        </div>
-      </div>
-
-      {/* Cart */}
-      <aside className="bg-white rounded-xl shadow-sm p-5 flex flex-col gap-4 self-start">
-        <h2 className="font-display text-lg font-bold text-brand-strong">Current bill</h2>
-
-        <div className="flex gap-2">
-          <button onClick={() => setOrderType('dine_in')}
-            className={`flex-1 rounded-lg py-2 border ${orderType === 'dine_in' ? 'bg-brand text-white' : ''}`}>Dine-in</button>
-          <button onClick={() => setOrderType('takeaway')}
-            className={`flex-1 rounded-lg py-2 border ${orderType === 'takeaway' ? 'bg-brand text-white' : ''}`}>Takeaway</button>
-        </div>
-        {orderType === 'dine_in' && (
-          <input placeholder="Table number" value={table} onChange={(e) => setTable(e.target.value)}
-            className="border rounded px-3 py-2" />
-        )}
-
-        <label className="flex items-center justify-between text-sm">
-          <span>Deduct kitchen stock</span>
-          <input type="checkbox" checked={deduct} onChange={(e) => setDeduct(e.target.checked)} />
-        </label>
-
-        <div className="flex flex-col gap-2 max-h-72 overflow-y-auto">
-          {lines.length === 0 && <p className="text-sm text-gray-500">Tap an item to add it.</p>}
-          {lines.map((l) => (
-            <div key={l.item.id} className="flex items-center justify-between text-sm gap-2">
-              <span className="flex-1">{l.item.name}</span>
-              <button onClick={() => setQty(l.item.id, l.qty - 1)} className="border rounded px-2">−</button>
-              <span className="w-6 text-center">{l.qty}</span>
-              <button onClick={() => setQty(l.item.id, l.qty + 1)} className="border rounded px-2">+</button>
-              <span className="w-20 text-right">{rupees(Number(l.item.price) * l.qty)}</span>
-            </div>
-          ))}
-        </div>
-
-        <div className="border-t pt-3 text-sm flex flex-col gap-1">
-          <div className="flex justify-between"><span>Subtotal</span><span>{rupees(subtotal)}</span></div>
-          {tax > 0 && <div className="flex justify-between"><span>Tax</span><span>{rupees(tax)}</span></div>}
-          <div className="flex justify-between"><span>Round-off</span><span>{rupees(roundOff)}</span></div>
-          <div className="flex justify-between font-display font-bold text-lg text-brand-strong">
-            <span>Total</span><span>{rupees(grand)}</span>
+            ))}
           </div>
-        </div>
 
-        <div className="flex gap-2">
-          {PAYMENTS.map((p) => (
-            <button key={p.value} onClick={() => setPayment(p.value)}
-              className={`flex-1 rounded-lg py-2 text-sm border ${payment === p.value ? 'bg-brand-tint border-brand font-semibold' : ''}`}>
-              {p.label}
+          <div className="mt-auto p-space-md bg-surface-container-low/40 flex flex-col gap-space-xs">
+            <div className="flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
+              <span>Subtotal</span>
+              <span className="font-numeric-pos-md text-on-surface">{rupees(subtotal)}</span>
+            </div>
+            {tax > 0 && (
+              <div className="flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
+                <span>Tax</span>
+                <span className="font-body-md text-body-md text-on-surface">{rupees(tax)}</span>
+              </div>
+            )}
+            <div className="flex items-center justify-between font-body-sm text-body-sm text-on-surface-variant">
+              <span>Round-off</span>
+              <span className="font-body-md text-body-md text-on-surface">{rupees(roundOff)}</span>
+            </div>
+            <div className="pt-space-xs mt-space-xs flex items-center justify-between">
+              <span className="font-headline-md text-headline-md text-on-surface">Grand Total</span>
+              <span className="font-numeric-pos-lg text-numeric-pos-lg text-primary">{rupeesShort(grand)}</span>
+            </div>
+
+            <div className="pt-space-sm flex flex-col gap-1.5">
+              <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Payment Method</span>
+              <div className="grid grid-cols-3 gap-space-xs">
+                {PAYMENTS.map((p) => (
+                  <button
+                    key={p.value}
+                    onClick={() => setPayment(p.value)}
+                    className={`flex items-center justify-center gap-1 py-2 px-space-xs rounded-lg font-label-md text-label-md transition-all ${payment === p.value ? 'bg-primary-container text-on-primary-container' : 'bg-surface-container-high text-on-surface hover:bg-surface-variant'}`}
+                  >
+                    <Icon name={p.icon} className="text-[16px]" />
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button
+              onClick={generateBill}
+              disabled={busy || !draft}
+              className="mt-space-sm w-full py-3.5 px-space-md rounded-xl bg-primary hover:bg-primary-container text-on-primary font-headline-sm text-headline-sm flex items-center justify-center gap-space-sm shadow-md hover:shadow-lg active:scale-[0.99] transition-all disabled:opacity-50"
+            >
+              <Icon name="print" className="text-[24px]" />
+              <span>{busy ? 'Saving...' : `Generate & Print Bill (${rupeesShort(grand)})`}</span>
             </button>
-          ))}
-        </div>
+          </div>
+        </section>
 
-        <button onClick={generateBill} disabled={busy || !lines.length}
-          className="bg-brand text-white rounded-lg py-3 font-semibold disabled:opacity-50">
-          {busy ? 'Saving...' : `Generate bill (${rupees(grand)})`}
-        </button>
-        {lines.length > 0 && (
-          <button onClick={() => setCart({})} className="text-sm text-muted underline self-center">Clear cart</button>
-        )}
-      </aside>
-
-      {receipt && <ReceiptModal receipt={receipt} onClose={() => setReceipt(null)} />}
+        {/* Receipt preview */}
+        <section className="lg:col-span-3 flex flex-col gap-space-sm">
+          <div className="bg-surface-container-lowest p-space-xs rounded-xl shadow-sm flex items-center justify-between gap-1 no-print">
+            <button
+              onClick={() => window.print()}
+              disabled={!shown}
+              className="flex-1 py-1.5 px-2 bg-primary-fixed hover:bg-primary text-on-primary-fixed hover:text-on-primary rounded-lg font-label-sm text-label-sm flex items-center justify-center gap-1 transition-colors disabled:opacity-50"
+            >
+              <Icon name="print" className="text-[16px]" /> Print (Thermal)
+            </button>
+            <button
+              onClick={shareWhatsApp}
+              disabled={!shown}
+              className="flex-1 py-1.5 px-2 bg-surface-container-low hover:bg-surface-container-high text-on-surface rounded-lg font-label-sm text-label-sm flex items-center justify-center gap-1 transition-colors disabled:opacity-50"
+            >
+              <Icon name="send" className="text-[16px]" /> WhatsApp
+            </button>
+          </div>
+          {shown ? (
+            <Receipt {...shown} />
+          ) : (
+            <div className="bg-surface-container-lowest p-space-md rounded-xl text-sm text-on-surface-variant text-center">
+              Add items to see the receipt preview.
+            </div>
+          )}
+        </section>
+      </div>
     </section>
-  )
-}
-
-function ReceiptModal({ receipt, onClose }) {
-  return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4">
-      <div className="bg-white rounded-xl p-5 w-full max-w-sm flex flex-col gap-3">
-        <div id="receipt" className="font-mono text-xs text-black">
-          <div className="text-center font-bold text-base">DHABA POS</div>
-          <div className="text-center">Bill #{receipt.billNo}</div>
-          <div className="text-center">
-            {receipt.orderType === 'dine_in' ? `Dine-in${receipt.table ? ` (Table ${receipt.table})` : ''}` : 'Takeaway'}
-          </div>
-          <div className="text-center">{dateTime(receipt.when)}</div>
-          <hr className="my-2" />
-          {receipt.lines.map((l) => (
-            <div key={l.name} className="flex justify-between">
-              <span>{l.name} {l.qty} x {l.price}</span><span>{l.amount.toFixed(2)}</span>
-            </div>
-          ))}
-          <hr className="my-2" />
-          <div className="flex justify-between"><span>Subtotal</span><span>{receipt.subtotal.toFixed(2)}</span></div>
-          {receipt.tax > 0 && <div className="flex justify-between"><span>Tax</span><span>{receipt.tax.toFixed(2)}</span></div>}
-          <div className="flex justify-between"><span>Round-off</span><span>{receipt.roundOff.toFixed(2)}</span></div>
-          <div className="flex justify-between font-bold text-sm"><span>TOTAL</span><span>{rupees(receipt.total)}</span></div>
-          <div className="mt-2">Paid via: {receipt.payment.toUpperCase()}</div>
-          <div>Kitchen stock: {receipt.deducted ? 'deducted' : 'not deducted'}</div>
-          <div className="text-center mt-2">Thank you! Visit again.</div>
-        </div>
-        <div className="flex gap-2 no-print">
-          <button onClick={() => window.print()} className="flex-1 bg-brand text-white rounded-lg py-2">Print</button>
-          <button onClick={onClose} className="flex-1 border rounded-lg py-2">New bill</button>
-        </div>
-      </div>
-    </div>
   )
 }

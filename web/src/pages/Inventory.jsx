@@ -1,300 +1,496 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import Icon from '../components/Icon'
 import { canManageMenu } from '../lib/permissions'
+import { downloadCsv, qty as fmtQty } from '../lib/format'
 
-const MOVE_TYPES = [
-  { value: 'purchase', label: 'Purchase (stock in)' },
-  { value: 'wastage', label: 'Wastage (spoiled or lost)' },
-  { value: 'adjustment', label: 'Adjustment (count correction)' },
+const FILTERS = [
+  { id: 'all', label: 'All Items' },
+  { id: 'in', label: 'In Stock' },
+  { id: 'low', label: 'Low Stock' },
+  { id: 'negative', label: 'Negative' },
 ]
 
-const emptyIngredient = { name: '', unit: 'g', low_threshold: '0' }
-const emptyMove = { movement_type: 'purchase', ingredient_id: '', qty: '', reason: '', supplier: '', unit_cost: '' }
+// The units offered when adding an item, as in the design
+const ITEM_UNITS = [
+  { code: 'kg', label: 'kg' },
+  { code: 'g', label: 'gram' },
+  { code: 'litre', label: 'litre' },
+  { code: 'bottle', label: 'bottle' },
+  { code: 'piece', label: 'pcs' },
+]
+
+const MOVE_TYPES = [
+  { id: 'purchase', label: 'Stock In', icon: 'add_circle' },
+  { id: 'wastage', label: 'Wastage / Loss', icon: 'delete_sweep' },
+  { id: 'adjustment', label: 'Physical Count', icon: 'equalizer' },
+]
+
+function statusOf(i) {
+  if (!i.is_active) return 'inactive'
+  const q = Number(i.current_qty)
+  if (q < 0) return 'negative'
+  if (q <= Number(i.low_threshold)) return 'low'
+  return 'in'
+}
 
 export default function Inventory({ me }) {
-  const editable = canManageMenu(me.role)
-  const [units, setUnits] = useState([])
-  const [ingredients, setIngredients] = useState([])
-  const [menuItems, setMenuItems] = useState([])
-  const [recipes, setRecipes] = useState([])
-  const [newIngredient, setNewIngredient] = useState(emptyIngredient)
-  const [move, setMove] = useState(emptyMove)
-  const [recipeItem, setRecipeItem] = useState('')
-  const [recipeRows, setRecipeRows] = useState([])
+  const [items, setItems] = useState([])
+  const [filter, setFilter] = useState('all')
+  const [search, setSearch] = useState('')
+  const [adding, setAdding] = useState(false)
+  const [adjusting, setAdjusting] = useState(null) // { item, type }
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
-
-  const unitById = useMemo(() => Object.fromEntries(units.map((u) => [u.code, u])), [units])
-  const ingredientById = useMemo(() => Object.fromEntries(ingredients.map((i) => [i.id, i])), [ingredients])
-
-  function fail(err) {
-    setError(err.message)
-    setMessage('')
-  }
-
-  function ok(text) {
-    setMessage(text)
-    setError('')
-  }
-
-  // Units that can be used for an ingredient: same family only (e.g. g and kg, but not g and ml)
-  function unitsFor(ingredientUnit) {
-    const family = unitById[ingredientUnit]?.family
-    return units.filter((u) => u.family === family)
-  }
+  const canEdit = canManageMenu(me.role)
 
   async function load() {
-    const [u, i, m, r] = await Promise.all([
-      supabase.from('units').select('code, label, family').order('family').order('code'),
-      supabase.from('ingredients').select('id, name, unit, current_qty, low_threshold, is_active').order('name'),
-      supabase.from('menu_items').select('id, name').eq('is_active', true).order('name'),
-      supabase.from('recipes').select('menu_item_id, ingredient_id, qty, unit'),
-    ])
-    const err = u.error || i.error || m.error || r.error
-    if (err) return fail(err)
-    setUnits(u.data)
-    setIngredients(i.data)
-    setMenuItems(m.data)
-    setRecipes(r.data)
+    const { data, error } = await supabase
+      .from('ingredients')
+      .select('id, name, unit, current_qty, low_threshold, is_active')
+      .order('name')
+    if (error) return setError(error.message)
+    setItems(data)
   }
 
   useEffect(() => {
     load()
   }, [])
 
-  // Load the chosen menu item's recipe into the editor
-  useEffect(() => {
-    setRecipeRows(
-      recipes
-        .filter((r) => r.menu_item_id === recipeItem)
-        .map((r) => ({ ingredient_id: r.ingredient_id, qty: String(r.qty), unit: r.unit })),
-    )
-  }, [recipeItem, recipes])
-
-  async function addIngredient(e) {
-    e.preventDefault()
-    const { error } = await supabase.from('ingredients').insert({
-      name: newIngredient.name.trim(),
-      unit: newIngredient.unit,
-      low_threshold: Number(newIngredient.low_threshold || 0),
-    })
-    if (error) return fail(error)
-    setNewIngredient(emptyIngredient)
-    ok('Ingredient added')
-    load()
-  }
-
-  async function setThreshold(ing, value) {
-    const { error } = await supabase.from('ingredients').update({ low_threshold: Number(value) }).eq('id', ing.id)
-    if (error) return fail(error)
-    load()
-  }
-
-  async function toggleIngredient(ing) {
-    const { error } = await supabase.from('ingredients').update({ is_active: !ing.is_active }).eq('id', ing.id)
-    if (error) return fail(error)
-    load()
-  }
-
-  async function recordMovement(e) {
-    e.preventDefault()
-    const amount = Math.abs(Number(move.qty))
-    if (!amount && move.movement_type !== 'adjustment') return fail(new Error('Enter a quantity.'))
-    if (!move.ingredient_id) return fail(new Error('Choose an ingredient.'))
-    const qty =
-      move.movement_type === 'purchase' ? amount
-      : move.movement_type === 'wastage' ? -amount
-      : Number(move.qty) // adjustment: negative removes stock, positive adds
-    if (!qty) return fail(new Error('Enter a non-zero adjustment.'))
-
-    const { error } = await supabase.from('stock_movements').insert({
-      ingredient_id: move.ingredient_id,
-      movement_type: move.movement_type,
-      qty,
-      unit: ingredientById[move.ingredient_id]?.unit,
-      unit_cost: move.unit_cost ? Number(move.unit_cost) : null,
-      supplier: move.supplier.trim() || null,
-      reason: move.reason.trim() || null,
-    })
-    if (error) return fail(error)
-    setMove(emptyMove)
-    ok('Stock updated')
-    load()
-  }
-
-  function addRecipeRow() {
-    setRecipeRows([...recipeRows, { ingredient_id: '', qty: '', unit: '' }])
-  }
-
-  function updateRecipeRow(index, changes) {
-    setRecipeRows(recipeRows.map((row, k) => (k === index ? { ...row, ...changes } : row)))
-  }
-
-  async function saveRecipe() {
-    if (!recipeItem) return fail(new Error('Choose a menu item.'))
-    const rows = recipeRows.filter((r) => r.ingredient_id && Number(r.qty) > 0 && r.unit)
-    const { error: deleteError } = await supabase.from('recipes').delete().eq('menu_item_id', recipeItem)
-    if (deleteError) return fail(deleteError)
-    if (rows.length) {
-      const { error } = await supabase.from('recipes').insert(
-        rows.map((r) => ({ menu_item_id: recipeItem, ingredient_id: r.ingredient_id, qty: Number(r.qty), unit: r.unit })),
-      )
-      if (error) return fail(error)
+  const counts = useMemo(() => {
+    const active = items.filter((i) => i.is_active)
+    const by = (s) => active.filter((i) => statusOf(i) === s).length
+    return {
+      all: active.length,
+      in: by('in'),
+      low: by('low'),
+      negative: by('negative'),
     }
-    ok('Recipe saved')
-    load()
+  }, [items])
+
+  const q = search.trim().toLowerCase()
+  const shown = items.filter((i) => {
+    if (!i.is_active) return filter === 'all' && (!q || i.name.toLowerCase().includes(q))
+    if (filter === 'in' && statusOf(i) !== 'in') return false
+    if (filter === 'low' && statusOf(i) !== 'low') return false
+    if (filter === 'negative' && statusOf(i) !== 'negative') return false
+    return !q || i.name.toLowerCase().includes(q)
+  })
+
+  function exportSheet() {
+    downloadCsv(`inventory-${new Date().toISOString().slice(0, 10)}.csv`, [
+      ['Item', 'Unit', 'Current stock', 'Alert level', 'Status'],
+      ...items.map((i) => [i.name, i.unit, i.current_qty, i.low_threshold, statusOf(i)]),
+    ])
+  }
+
+  const pill = {
+    negative: { cls: 'bg-error-container text-error', label: 'Negative Stock', dot: true },
+    low: { cls: 'bg-primary-fixed text-primary', label: null },
+    in: { cls: 'bg-tertiary-fixed/40 text-tertiary', label: 'In Stock' },
+    inactive: { cls: 'bg-surface-container text-secondary', label: 'Inactive' },
   }
 
   return (
-    <section className="flex flex-col gap-6">
-      <h2 className="font-display text-xl font-bold text-brand-strong">Inventory</h2>
-      {!editable && <p className="text-sm text-muted">You can view stock. Only Managers and above can change it.</p>}
+    <section className="flex flex-col gap-space-lg">
       {message && <p className="text-sm text-success">{message}</p>}
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && <p className="text-sm text-error">{error}</p>}
 
-      {/* Stock list */}
-      <div className="overflow-x-auto bg-white rounded-xl shadow-sm">
-        <table className="min-w-full text-sm">
-          <thead className="bg-brand-tint text-left">
-            <tr>
-              <th className="px-4 py-2">Ingredient</th>
-              <th className="px-4 py-2">Current stock</th>
-              <th className="px-4 py-2">Low at</th>
-              <th className="px-4 py-2">Status</th>
-              {editable && <th className="px-4 py-2">Actions</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {ingredients.map((i) => {
-              const low = Number(i.current_qty) <= Number(i.low_threshold)
-              return (
-                <tr key={i.id} className={`border-t ${i.is_active ? '' : 'text-gray-400'}`}>
-                  <td className="px-4 py-2">{i.name}</td>
-                  <td className="px-4 py-2">{Number(i.current_qty)} {unitById[i.unit]?.label ?? i.unit}</td>
-                  <td className="px-4 py-2">
-                    {editable ? (
-                      <input type="number" min="0" step="0.001" defaultValue={Number(i.low_threshold)}
-                        onBlur={(e) => e.target.value !== String(Number(i.low_threshold)) && setThreshold(i, e.target.value)}
-                        className="border rounded px-2 py-0.5 w-24" />
-                    ) : Number(i.low_threshold)}
-                  </td>
-                  <td className="px-4 py-2">
-                    {!i.is_active ? 'Inactive' : low ? <span className="text-red-600 font-semibold">Low</span> : 'OK'}
-                  </td>
-                  {editable && (
-                    <td className="px-4 py-2">
-                      <button onClick={() => toggleIngredient(i)} className="border rounded px-2 py-0.5">
-                        {i.is_active ? 'Deactivate' : 'Activate'}
-                      </button>
-                    </td>
-                  )}
-                </tr>
-              )
-            })}
-            {ingredients.length === 0 && (
-              <tr><td className="px-4 py-3 text-gray-500" colSpan={5}>No ingredients yet.</td></tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {editable && (
-        <div className="grid gap-6 md:grid-cols-2">
-          {/* Add ingredient */}
-          <form onSubmit={addIngredient} className="bg-white rounded-xl shadow-sm p-4 flex flex-col gap-3">
-            <h3 className="font-semibold">Add ingredient</h3>
-            <input required placeholder="Name, e.g. Paneer" value={newIngredient.name}
-              onChange={(e) => setNewIngredient({ ...newIngredient, name: e.target.value })}
-              className="border rounded px-3 py-1" />
-            <select value={newIngredient.unit} onChange={(e) => setNewIngredient({ ...newIngredient, unit: e.target.value })}
-              className="border rounded px-2 py-1">
-              {units.map((u) => <option key={u.code} value={u.code}>{u.label}</option>)}
-            </select>
-            <label className="text-sm">Low stock alert at
-              <input type="number" min="0" step="0.001" value={newIngredient.low_threshold}
-                onChange={(e) => setNewIngredient({ ...newIngredient, low_threshold: e.target.value })}
-                className="border rounded px-3 py-1 ml-2 w-28" />
-            </label>
-            <button className="bg-brand text-white rounded px-4 py-1 self-start">Add ingredient</button>
-          </form>
-
-          {/* Record stock */}
-          <form onSubmit={recordMovement} className="bg-white rounded-xl shadow-sm p-4 flex flex-col gap-3">
-            <h3 className="font-semibold">Record stock</h3>
-            <select value={move.movement_type} onChange={(e) => setMove({ ...move, movement_type: e.target.value })}
-              className="border rounded px-2 py-1">
-              {MOVE_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
-            </select>
-            <select required value={move.ingredient_id} onChange={(e) => setMove({ ...move, ingredient_id: e.target.value })}
-              className="border rounded px-2 py-1">
-              <option value="">Choose ingredient</option>
-              {ingredients.filter((i) => i.is_active).map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
-            </select>
-            <input type="number" step="0.001" placeholder={move.movement_type === 'adjustment' ? 'Change (use minus to remove)' : 'Quantity'}
-              value={move.qty} onChange={(e) => setMove({ ...move, qty: e.target.value })}
-              className="border rounded px-3 py-1" />
-            {move.movement_type === 'purchase' && (
-              <div className="grid grid-cols-2 gap-2">
-                <input placeholder="Supplier" value={move.supplier} onChange={(e) => setMove({ ...move, supplier: e.target.value })}
-                  className="border rounded px-3 py-1" />
-                <input type="number" min="0" step="0.01" placeholder="Cost per unit (₹)" value={move.unit_cost}
-                  onChange={(e) => setMove({ ...move, unit_cost: e.target.value })} className="border rounded px-3 py-1" />
-              </div>
-            )}
-            {move.movement_type !== 'purchase' && (
-              <input required placeholder="Reason (required)" value={move.reason}
-                onChange={(e) => setMove({ ...move, reason: e.target.value })} className="border rounded px-3 py-1" />
-            )}
-            <button className="bg-brand text-white rounded px-4 py-1 self-start">Save</button>
-          </form>
+      {/* Summary */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-space-md">
+        <div className="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex items-center justify-between">
+          <div className="flex flex-col">
+            <span className="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider">Total Items</span>
+            <span className="font-numeric-pos-lg text-numeric-pos-lg text-on-surface leading-none mt-space-xs">{counts.all}</span>
+            <span className="font-body-sm text-body-sm text-secondary mt-1">Active ingredients</span>
+          </div>
+          <div className="w-12 h-12 rounded-xl bg-surface-container flex items-center justify-center text-secondary">
+            <Icon name="inventory_2" className="text-[24px]" />
+          </div>
         </div>
-      )}
+        <div className="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex items-center justify-between">
+          <div className="flex flex-col">
+            <span className="font-label-sm text-label-sm text-tertiary uppercase tracking-wider font-bold">In Stock</span>
+            <span className="font-numeric-pos-lg text-numeric-pos-lg text-tertiary leading-none mt-space-xs">{counts.in}</span>
+            <span className="font-body-sm text-body-sm text-tertiary mt-1">Above alert level</span>
+          </div>
+          <div className="w-12 h-12 rounded-xl bg-tertiary-fixed/30 flex items-center justify-center text-tertiary">
+            <Icon name="check_circle" className="text-[24px]" />
+          </div>
+        </div>
+        <div className="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex items-center justify-between">
+          <div className="flex flex-col">
+            <span className="font-label-sm text-label-sm text-primary uppercase tracking-wider font-bold">Low Stock</span>
+            <span className="font-numeric-pos-lg text-numeric-pos-lg text-primary leading-none mt-space-xs">{counts.low}</span>
+            <span className="font-body-sm text-body-sm text-primary mt-1">Refill soon</span>
+          </div>
+          <div className="w-12 h-12 rounded-xl bg-primary-fixed flex items-center justify-center text-primary">
+            <Icon name="warning" className="text-[24px]" />
+          </div>
+        </div>
+        <div className="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex items-center justify-between">
+          <div className="flex flex-col">
+            <span className="font-label-sm text-label-sm text-error uppercase tracking-wider font-bold">Negative Stock</span>
+            <span className="font-numeric-pos-lg text-numeric-pos-lg text-error leading-none mt-space-xs">{counts.negative}</span>
+            <span className="font-body-sm text-body-sm text-error mt-1">Needs a count</span>
+          </div>
+          <div className="w-12 h-12 rounded-xl bg-error-container flex items-center justify-center text-error">
+            <Icon name="crisis_alert" className="text-[24px]" />
+          </div>
+        </div>
+      </div>
 
-      {/* Recipes */}
-      <div className="bg-white rounded-xl shadow-sm p-4 flex flex-col gap-3">
-        <h3 className="font-semibold">Recipes (what each dish uses)</h3>
-        <select value={recipeItem} onChange={(e) => setRecipeItem(e.target.value)} className="border rounded px-2 py-1 self-start">
-          <option value="">Choose a menu item</option>
-          {menuItems.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-        </select>
-
-        {recipeItem && (
-          <>
-            {recipeRows.map((row, index) => {
-              const ing = ingredientById[row.ingredient_id]
+      {/* Toolbar */}
+      <div className="bg-surface-container-lowest p-space-md rounded-xl shadow-sm flex flex-col lg:flex-row items-center justify-between gap-space-md">
+        <div className="flex flex-wrap items-center gap-space-sm w-full lg:w-auto">
+          <div className="relative flex items-center w-full sm:w-72 bg-surface-container-low rounded-lg px-space-sm py-space-xs">
+            <Icon name="search" className="text-on-surface-variant text-[20px] mr-2" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search chicken, paneer, rice..."
+              className="bg-transparent text-on-surface font-body-md text-body-md w-full focus:outline-none placeholder:text-on-surface-variant/70"
+            />
+          </div>
+          <div className="flex items-center gap-space-xs overflow-x-auto w-full sm:w-auto py-1">
+            {FILTERS.map((f) => {
+              const n = f.id === 'all' ? counts.all : counts[f.id]
+              const active = filter === f.id
+              const danger = f.id === 'negative'
               return (
-                <div key={index} className="flex flex-wrap gap-2 items-center">
-                  <select value={row.ingredient_id} disabled={!editable}
-                    onChange={(e) => {
-                      const picked = ingredientById[e.target.value]
-                      updateRecipeRow(index, { ingredient_id: e.target.value, unit: picked?.unit ?? '' })
-                    }}
-                    className="border rounded px-2 py-1">
-                    <option value="">Ingredient</option>
-                    {ingredients.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
-                  </select>
-                  <input type="number" min="0" step="0.001" placeholder="Qty" value={row.qty} disabled={!editable}
-                    onChange={(e) => updateRecipeRow(index, { qty: e.target.value })} className="border rounded px-2 py-1 w-28" />
-                  <select value={row.unit} disabled={!editable || !ing}
-                    onChange={(e) => updateRecipeRow(index, { unit: e.target.value })} className="border rounded px-2 py-1">
-                    {ing && unitsFor(ing.unit).map((u) => <option key={u.code} value={u.code}>{u.label}</option>)}
-                  </select>
-                  {editable && (
-                    <button onClick={() => setRecipeRows(recipeRows.filter((_, k) => k !== index))}
-                      className="border rounded px-2 py-0.5">Remove</button>
-                  )}
-                </div>
+                <button
+                  key={f.id}
+                  onClick={() => setFilter(f.id)}
+                  className={`font-label-md text-label-md px-space-md py-space-xs rounded-full whitespace-nowrap transition-colors ${
+                    active
+                      ? 'bg-primary text-on-primary shadow-sm'
+                      : danger
+                        ? 'bg-surface-container-low text-error hover:bg-error-container'
+                        : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container'
+                  }`}
+                >
+                  {f.label} ({n})
+                </button>
               )
             })}
-            {editable && (
-              <div className="flex gap-2">
-                <button onClick={addRecipeRow} className="border rounded px-3 py-1">Add ingredient</button>
-                <button onClick={saveRecipe} className="bg-brand text-white rounded px-4 py-1">Save recipe</button>
-              </div>
-            )}
-          </>
-        )}
+          </div>
+        </div>
+        <div className="flex items-center gap-space-sm w-full lg:w-auto justify-end">
+          <button onClick={exportSheet} className="flex items-center gap-space-xs bg-surface-container text-on-surface font-label-lg text-label-lg px-space-md py-2.5 rounded-lg hover:bg-surface-container-high transition-all">
+            <Icon name="download" className="text-[20px]" />
+            <span>Export Sheet</span>
+          </button>
+          {canEdit && (
+            <button onClick={() => setAdding(true)} className="flex items-center gap-space-xs bg-primary text-on-primary font-label-lg text-label-lg px-space-lg py-2.5 rounded-lg shadow-md hover:bg-primary-container transition-transform active:scale-95">
+              <Icon name="add_circle" className="text-[20px]" />
+              <span>Add New Item</span>
+            </button>
+          )}
+        </div>
       </div>
+
+      {/* Table */}
+      <div className="bg-surface-container-lowest rounded-xl shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left">
+            <thead>
+              <tr className="bg-surface-container-low font-label-md text-label-md text-on-surface-variant uppercase tracking-wider">
+                <th className="py-space-md px-space-lg">Item</th>
+                <th className="py-space-md px-space-md">Current balance</th>
+                <th className="py-space-md px-space-md">Alert level</th>
+                <th className="py-space-md px-space-md">Status</th>
+                {canEdit && <th className="py-space-md px-space-lg text-right">Quick restock</th>}
+              </tr>
+            </thead>
+            <tbody className="font-body-md text-body-md">
+              {shown.map((i) => {
+                const s = statusOf(i)
+                const p = pill[s]
+                const rowTone = s === 'negative' ? 'bg-error-container/10' : s === 'low' ? 'bg-primary-fixed/10' : ''
+                const low = s === 'low'
+                return (
+                  <tr key={i.id} className={`hover:bg-surface-container-low/50 transition-colors border-t border-surface-container ${rowTone} ${i.is_active ? '' : 'opacity-50'}`}>
+                    <td className="py-space-md px-space-lg">
+                      <div className="flex items-center gap-space-md">
+                        <div className="w-10 h-10 rounded-lg bg-surface-container flex items-center justify-center text-primary">
+                          <Icon name="restaurant" className="text-[20px]" />
+                        </div>
+                        <div className="flex flex-col">
+                          <span className="font-headline-sm text-headline-sm text-on-surface">{i.name}</span>
+                          <span className="font-body-sm text-body-sm text-on-surface-variant">Ingredient • unit: {i.unit}</span>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="py-space-md px-space-md">
+                      <span className={`font-numeric-pos-md text-numeric-pos-md ${s === 'negative' ? 'text-error' : low ? 'text-primary' : 'text-on-surface'}`}>
+                        {fmtQty(i.current_qty)} {i.unit}
+                      </span>
+                    </td>
+                    <td className="py-space-md px-space-md">
+                      <span className="font-body-sm text-body-sm text-on-surface-variant">{fmtQty(i.low_threshold)} {i.unit}</span>
+                    </td>
+                    <td className="py-space-md px-space-md">
+                      <span className={`inline-flex items-center gap-1 px-space-sm py-0.5 rounded-full font-label-sm text-label-sm font-bold ${p.cls}`}>
+                        {p.dot && <span className="w-1.5 h-1.5 rounded-full bg-error" />}
+                        {s === 'low' ? `Low Stock (${fmtQty(i.current_qty)} ${i.unit} left)` : p.label}
+                      </span>
+                    </td>
+                    {canEdit && (
+                      <td className="py-space-md px-space-lg text-right">
+                        {i.is_active && (
+                          <button
+                            onClick={() => setAdjusting({ item: i, type: 'purchase' })}
+                            className="bg-primary text-on-primary font-label-sm text-label-sm px-space-md py-1.5 rounded-lg shadow-sm hover:bg-primary-container"
+                          >
+                            Receive Stock
+                          </button>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                )
+              })}
+              {shown.length === 0 && (
+                <tr><td className="px-space-lg py-space-md text-on-surface-variant" colSpan={canEdit ? 5 : 4}>No items match.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {adding && (
+        <AddItemModal
+          onClose={() => setAdding(false)}
+          onSaved={(text) => {
+            setAdding(false)
+            setMessage(text)
+            load()
+          }}
+        />
+      )}
+      {adjusting && (
+        <AdjustModal
+          item={adjusting.item}
+          initialType={adjusting.type}
+          onClose={() => setAdjusting(null)}
+          onSaved={(text) => {
+            setAdjusting(null)
+            setMessage(text)
+            load()
+          }}
+        />
+      )}
     </section>
+  )
+}
+
+function Modal({ children, onClose }) {
+  return (
+    <div className="fixed inset-0 z-50 bg-inverse-surface/60 backdrop-blur-sm flex items-center justify-center p-space-sm md:p-space-lg overflow-y-auto" onClick={onClose}>
+      <div className="relative w-full max-w-2xl bg-surface-container-lowest rounded-xl shadow-2xl overflow-hidden my-auto" onClick={(e) => e.stopPropagation()}>
+        <div className="h-2 w-full bg-primary" />
+        {children}
+      </div>
+    </div>
+  )
+}
+
+function ModalHeader({ icon, title, subtitle, onClose }) {
+  return (
+    <div className="px-space-xl pt-space-lg pb-space-sm flex items-start justify-between">
+      <div className="flex items-center gap-space-md">
+        <div className="w-12 h-12 rounded-xl bg-primary-fixed flex items-center justify-center text-primary shrink-0">
+          <Icon name={icon} className="text-[28px]" />
+        </div>
+        <div className="flex flex-col">
+          <h2 className="font-headline-lg text-headline-lg text-on-surface leading-tight">{title}</h2>
+          <p className="font-body-md text-body-md text-on-surface-variant">{subtitle}</p>
+        </div>
+      </div>
+      <button onClick={onClose} className="w-9 h-9 rounded-full bg-surface-container hover:bg-surface-container-high flex items-center justify-center text-on-surface-variant hover:text-on-surface transition-colors">
+        <Icon name="close" className="text-[20px]" />
+      </button>
+    </div>
+  )
+}
+
+function AddItemModal({ onClose, onSaved }) {
+  const [name, setName] = useState('')
+  const [unit, setUnit] = useState('kg')
+  const [initial, setInitial] = useState('')
+  const [alert, setAlert] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function save(e) {
+    e.preventDefault()
+    setError('')
+    if (!name.trim()) return setError('Enter the item name.')
+    setBusy(true)
+    const { data, error } = await supabase
+      .from('ingredients')
+      .insert({ name: name.trim(), unit, low_threshold: Number(alert || 0) })
+      .select('id')
+      .single()
+    if (error) {
+      setBusy(false)
+      return setError(error.message.includes('duplicate') ? 'An item with this name already exists.' : error.message)
+    }
+    if (Number(initial) > 0) {
+      const { error: stockError } = await supabase.from('stock_movements').insert({
+        ingredient_id: data.id,
+        movement_type: 'purchase',
+        qty: Number(initial),
+      })
+      if (stockError) {
+        setBusy(false)
+        return setError(stockError.message)
+      }
+    }
+    setBusy(false)
+    onSaved(`${name.trim()} added`)
+  }
+
+  return (
+    <Modal onClose={onClose}>
+      <ModalHeader icon="post_add" title="Add New Inventory Item" subtitle="Add an ingredient or raw material to track." onClose={onClose} />
+      <form onSubmit={save} className="px-space-xl py-space-md flex flex-col gap-space-md">
+        <div className="flex flex-col gap-1.5">
+          <label className="font-label-lg text-label-lg text-on-surface flex items-center justify-between">
+            <span>Item name</span>
+            <span className="text-primary text-[11px] font-bold uppercase tracking-wider">Required</span>
+          </label>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Paneer or Chicken Curry Cut"
+            className="w-full bg-surface-container-low rounded-lg px-space-md py-3 text-on-surface font-body-lg text-body-lg focus:bg-surface-container focus:outline-none" />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label className="font-label-lg text-label-lg text-on-surface">Measurement unit</label>
+          <div className="grid grid-cols-5 gap-space-xs">
+            {ITEM_UNITS.map((u) => (
+              <button key={u.code} type="button" onClick={() => setUnit(u.code)}
+                className={`py-2.5 rounded-lg font-label-lg text-label-lg transition-all ${unit === u.code ? 'bg-primary text-on-primary' : 'bg-surface-container-low text-on-surface hover:bg-surface-container'}`}>
+                {u.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-space-md">
+          <div className="flex flex-col gap-1.5">
+            <label className="font-label-lg text-label-lg text-on-surface">Initial stock ({unit})</label>
+            <input type="number" min="0" step="0.001" value={initial} onChange={(e) => setInitial(e.target.value)} placeholder="0"
+              className="w-full bg-surface-container-low rounded-lg px-space-md py-3 text-on-surface font-numeric-pos-md text-numeric-pos-md focus:bg-surface-container focus:outline-none" />
+            <span className="font-body-sm text-body-sm text-on-surface-variant">Opening balance you have in the dhaba</span>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label className="font-label-lg text-label-lg text-on-surface">Low stock alert at ({unit})</label>
+            <input type="number" min="0" step="0.001" value={alert} onChange={(e) => setAlert(e.target.value)} placeholder="0"
+              className="w-full bg-surface-container-low rounded-lg px-space-md py-3 text-on-surface font-numeric-pos-md text-numeric-pos-md focus:bg-surface-container focus:outline-none text-primary" />
+            <span className="font-body-sm text-body-sm text-primary">You get a low-stock alert below this</span>
+          </div>
+        </div>
+
+        {error && <p className="text-sm text-error">{error}</p>}
+
+        <div className="flex justify-end gap-space-sm pt-space-sm pb-space-md">
+          <button type="button" onClick={onClose} className="px-space-md py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container font-label-lg text-label-lg">Cancel</button>
+          <button type="submit" disabled={busy} className="px-space-lg py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg shadow-md hover:bg-primary-container disabled:opacity-60">
+            {busy ? 'Saving...' : 'Save item'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+function AdjustModal({ item, initialType, onClose, onSaved }) {
+  const [type, setType] = useState(initialType)
+  const [amount, setAmount] = useState('')
+  const [reason, setReason] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const current = Number(item.current_qty)
+  const value = Number(amount || 0)
+  const delta = type === 'purchase' ? value : type === 'wastage' ? -value : value - current
+  const next = current + delta
+
+  async function save(e) {
+    e.preventDefault()
+    setError('')
+    if (type !== 'adjustment' && !(value > 0)) return setError('Enter a quantity above zero.')
+    if (delta === 0) return setError('Nothing to change.')
+    if (type !== 'purchase' && !reason.trim()) return setError('Enter a reason.')
+    if (next < 0) return setError(`Not enough stock. Only ${fmtQty(current)} ${item.unit} left.`)
+    setBusy(true)
+    const { error } = await supabase.from('stock_movements').insert({
+      ingredient_id: item.id,
+      movement_type: type,
+      qty: delta,
+      reason: reason.trim() || null,
+    })
+    setBusy(false)
+    if (error) return setError(error.message)
+    onSaved(`${item.name} stock updated`)
+  }
+
+  return (
+    <Modal onClose={onClose}>
+      <ModalHeader icon="inventory_2" title={`Update Stock: ${item.name}`} subtitle={`Current: ${fmtQty(current)} ${item.unit}`} onClose={onClose} />
+      <form onSubmit={save} className="px-space-xl py-space-md flex flex-col gap-space-md">
+        <div className="flex flex-col gap-1.5">
+          <label className="font-label-lg text-label-lg text-on-surface">Action</label>
+          <div className="grid grid-cols-3 gap-space-xs">
+            {MOVE_TYPES.map((m) => (
+              <button key={m.id} type="button" onClick={() => { setType(m.id); setAmount('') }}
+                className={`flex items-center justify-center gap-1 py-2.5 rounded-lg font-label-md text-label-md transition-all ${type === m.id ? 'bg-primary text-on-primary' : 'bg-surface-container-low text-on-surface hover:bg-surface-container'}`}>
+                <Icon name={m.icon} className="text-[18px]" />
+                {m.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label className="font-label-lg text-label-lg text-on-surface">
+            {type === 'adjustment' ? `Counted quantity (${item.unit})` : `Quantity to ${type === 'purchase' ? 'add' : 'remove'} (${item.unit})`}
+          </label>
+          <input type="number" min="0" step="0.001" value={amount} onChange={(e) => setAmount(e.target.value)}
+            className="w-full bg-surface-container-low rounded-lg px-space-md py-3 text-on-surface font-numeric-pos-md text-numeric-pos-md focus:bg-surface-container focus:outline-none" />
+          {type === 'purchase' && (
+            <div className="flex gap-space-xs pt-1">
+              {[5, 10, 20, 30].map((n) => (
+                <button key={n} type="button" onClick={() => setAmount(String(n))}
+                  className="px-space-sm py-1 rounded-lg bg-primary-fixed/60 text-primary font-label-sm text-label-sm hover:bg-primary hover:text-on-primary">+{n} {item.unit}</button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label className="font-label-lg text-label-lg text-on-surface">
+            {type === 'purchase' ? 'Supplier or reference (optional)' : 'Reason (required)'}
+          </label>
+          <input value={reason} onChange={(e) => setReason(e.target.value)}
+            className="w-full bg-surface-container-low rounded-lg px-space-md py-3 text-on-surface font-body-lg text-body-lg focus:bg-surface-container focus:outline-none" />
+        </div>
+
+        <div className="bg-surface-container-low p-space-md rounded-xl grid grid-cols-3 gap-space-sm text-center">
+          <div><div className="font-label-sm text-label-sm text-secondary uppercase">Current</div><div className="font-numeric-pos-md text-numeric-pos-md text-on-surface">{fmtQty(current)} {item.unit}</div></div>
+          <div><div className="font-label-sm text-label-sm text-secondary uppercase">Change</div><div className={`font-numeric-pos-md text-numeric-pos-md ${delta < 0 ? 'text-error' : 'text-tertiary'}`}>{delta > 0 ? '+' : ''}{fmtQty(delta)} {item.unit}</div></div>
+          <div><div className="font-label-sm text-label-sm text-secondary uppercase">New balance</div><div className={`font-numeric-pos-md text-numeric-pos-md ${next < 0 ? 'text-error' : 'text-on-surface'}`}>{fmtQty(next)} {item.unit}</div></div>
+        </div>
+
+        {error && <p className="text-sm text-error">{error}</p>}
+
+        <div className="flex justify-end gap-space-sm pt-space-sm pb-space-md">
+          <button type="button" onClick={onClose} className="px-space-md py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container font-label-lg text-label-lg">Cancel</button>
+          <button type="submit" disabled={busy} className="px-space-lg py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg shadow-md hover:bg-primary-container disabled:opacity-60">
+            {busy ? 'Saving...' : 'Save stock update'}
+          </button>
+        </div>
+      </form>
+    </Modal>
   )
 }
