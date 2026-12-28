@@ -27,6 +27,7 @@ export default function Billing({ me }) {
   const [payment, setPayment] = useState('upi')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [tableError, setTableError] = useState('')
   const [message, setMessage] = useState('')
   const [bill, setBill] = useState(null) // last saved bill, shown on the receipt
 
@@ -104,7 +105,7 @@ export default function Billing({ me }) {
     setError('')
     setMessage('')
     if (!draft) return setError('Add at least one item.')
-    if (orderType === 'dine_in' && !table.trim()) return setError('Enter the table number for dine-in.')
+    if (orderType === 'dine_in' && !table.trim()) return setTableError('Enter the table number for dine-in.')
     setBusy(true)
     const { data, error } = await supabase.rpc('create_bill', {
       p_lines: lines.map((l) => ({ menu_item_id: l.item.id, qty: l.qty })),
@@ -264,10 +265,14 @@ export default function Billing({ me }) {
             <div className="px-space-md pt-space-sm">
               <input
                 value={table}
-                onChange={(e) => setTable(e.target.value)}
+                onChange={(e) => {
+                  setTable(e.target.value)
+                  setTableError('')
+                }}
                 placeholder="Table number (e.g. T-04 or 4)"
-                className="w-full bg-surface-container-low rounded-lg px-space-md py-space-xs font-body-md text-body-md focus:outline-none focus:bg-surface-container"
+                className={`w-full bg-surface-container-low rounded-lg px-space-md py-space-xs font-body-md text-body-md focus:outline-none focus:bg-surface-container ${tableError ? 'ring-2 ring-error' : ''}`}
               />
+              {tableError && <p className="text-sm text-error mt-1">{tableError}</p>}
             </div>
           )}
 
