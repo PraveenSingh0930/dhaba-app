@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { supabase } from './supabase'
 import { STAFF_IDLE_HOURS } from './config'
 
@@ -14,6 +14,8 @@ export function AuthProvider({ children }) {
   const [signingOut, setSigningOut] = useState(false)
   const [profileLoading, setProfileLoading] = useState(false)
   const [profileError, setProfileError] = useState(false)
+  // The signed-in user's id. Token refreshes and tab focus keep the same id, so they reload nothing.
+  const userIdRef = useRef(null)
 
   async function loadProfile(userId) {
     if (!userId) {
@@ -39,15 +41,20 @@ export function AuthProvider({ children }) {
       return
     }
     supabase.auth.getSession().then(async ({ data }) => {
+      userIdRef.current = data.session?.user?.id ?? null
       setSession(data.session)
       await loadProfile(data.session?.user?.id)
       setLoading(false)
     })
     const { data: listener } = supabase.auth.onAuthStateChange(async (_event, newSession) => {
-      // Mark the profile as loading before the session is set, so no screen flashes "not set up"
-      if (newSession) setProfileLoading(true)
+      const nextId = newSession?.user?.id ?? null
       setSession(newSession)
-      await loadProfile(newSession?.user?.id)
+      // Same user (token refresh, tab focus): nothing else to reload
+      if (nextId === userIdRef.current) return
+      userIdRef.current = nextId
+      // Mark the profile as loading before the session is set, so no screen flashes "not set up"
+      if (nextId) setProfileLoading(true)
+      await loadProfile(nextId)
     })
     return () => listener.subscription.unsubscribe()
   }, [])

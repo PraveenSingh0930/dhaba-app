@@ -61,7 +61,14 @@ export default function ShopApp({ slug, page }) {
     return () => resetTheme()
   }, [branding])
 
-  // Once signed in: the shop row is visible only to its own users and the platform owner
+  // Changing shop starts again from the loader
+  useEffect(() => {
+    setShop(null)
+    setShopState('idle')
+  }, [slug])
+
+  // Once signed in: the shop row is visible only to its own users and the platform owner.
+  // Keyed by user id, not the objects, so a token refresh or tab focus does not reload the shop.
   useEffect(() => {
     if (!session || !profile) {
       setShop(null)
@@ -69,7 +76,7 @@ export default function ShopApp({ slug, page }) {
       return
     }
     let cancelled = false
-    setShopState('loading')
+    setShopState((s) => (s === 'ok' ? s : 'loading'))
     supabase
       .from('tenants')
       .select('id, slug, name, tagline, logo_url, primary_color, is_active, address, gstin')
@@ -89,7 +96,7 @@ export default function ShopApp({ slug, page }) {
     return () => {
       cancelled = true
     }
-  }, [session, profile, slug])
+  }, [session?.user?.id, profile?.id, slug])
 
   if (loading || branding === undefined) return <ScreenLoader label={t("Opening shop...")} />
 
