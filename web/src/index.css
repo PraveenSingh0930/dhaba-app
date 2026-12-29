@@ -374,3 +374,25 @@ html[lang="hi"] body *:not(.material-symbols-outlined) {
   --color-muted: #c4c6d0;
   --color-success: #68dba9;
 }
+
+/* ---------- Bottom sheets and dialogs ---------- */
+@keyframes sheet-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes sheet-up {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+@keyframes sheet-pop {
+  from { opacity: 0; transform: translateY(12px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+.sheet-backdrop { animation: sheet-fade 0.2s ease-out both; }
+.sheet-panel { animation: sheet-up 0.34s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@media (min-width: 640px) {
+  .sheet-panel { animation: sheet-pop 0.22s ease-out both; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet-backdrop, .sheet-panel { animation: none; }
+}

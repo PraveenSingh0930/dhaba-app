@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { supabase } from '../lib/supabase'
 import Icon from '../components/Icon'
+import Sheet from '../components/Sheet'
 import Spinner from '../components/Spinner'
 import Receipt from '../components/Receipt'
 import { rupees, rupeesShort } from '../lib/format'
@@ -735,17 +736,19 @@ export default function Billing({ me, tenant }) {
       {createPortal(<div id="print-receipt">{shown && <Receipt {...shown} shop={tenant} />}</div>, document.body)}
 
       {paidCheck && (
-        <div className="fixed inset-0 z-[60] bg-inverse-surface/60 flex items-center justify-center p-4">
-          <div role="alertdialog" aria-modal="true" aria-labelledby="paid-check-title" className="bg-surface-container-lowest rounded-2xl shadow-xl p-space-lg w-full max-w-sm text-center">
-            <Icon name="payments" className="text-[40px] text-primary" />
-            <h2 id="paid-check-title" className="font-headline-md text-headline-md mt-2">{t('Payment received?')}</h2>
-            <p className="font-body-md text-body-md text-on-surface-variant mt-1">{t('Amount: {amt}. Stock is updated only after you confirm.', { amt: rupees(paidCheck.grand) })}</p>
-            <div className="grid grid-cols-2 gap-3 mt-5">
-              <button onClick={notPaid} disabled={busy} className="py-3 rounded-lg bg-surface-container-high text-on-surface font-label-md text-label-md disabled:opacity-50">{t('No')}</button>
-              <button onClick={confirmPaid} disabled={busy} className="py-3 rounded-lg bg-primary text-on-primary font-label-md text-label-md disabled:opacity-50">{t('Yes, paid')}</button>
+        <Sheet
+          role="alertdialog"
+          z="z-[60]"
+          icon="payments"
+          title={t('Payment received?')}
+          subtitle={t('Amount: {amt}. Stock is updated only after you confirm.', { amt: rupees(paidCheck.grand) })}
+          footer={
+            <div className="grid grid-cols-2 gap-3">
+              <button onClick={notPaid} disabled={busy} className="py-3 rounded-xl bg-surface-container-high text-on-surface font-label-lg text-label-lg disabled:opacity-50">{t('No')}</button>
+              <button onClick={confirmPaid} disabled={busy} className="py-3 rounded-xl bg-primary text-on-primary font-label-lg text-label-lg disabled:opacity-50">{t('Yes, paid')}</button>
             </div>
-          </div>
-        </div>
+          }
+        />
       )}
 
       {/* Phones: cart bar above the footer */}
@@ -766,29 +769,19 @@ export default function Billing({ me, tenant }) {
 
       {/* Phones: cart sheet */}
       {sheetOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 bg-inverse-surface/60 flex items-end" onClick={() => setSheetOpen(false)}>
-          <div className="w-full max-h-[92dvh] bg-surface-container-lowest rounded-t-2xl shadow-2xl flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between px-space-md pt-space-sm pb-space-xs">
-              <h2 className="font-headline-sm text-headline-sm text-on-surface">{t('Active Cart')}</h2>
-              <button onClick={() => setSheetOpen(false)} aria-label={t('Close cart')} className="w-10 h-10 rounded-full bg-surface-container flex items-center justify-center text-on-surface-variant">
-                <Icon name="close" className="text-[20px]" />
+        <Sheet className="lg:hidden" title={t('Active Cart')} onClose={() => setSheetOpen(false)}>
+          {cartBody}
+          {shown && (
+            <div className="grid grid-cols-2 gap-space-xs no-print">
+              <button onClick={() => window.print()} className="py-2.5 rounded-lg bg-primary-fixed text-on-primary-fixed font-label-md text-label-md flex items-center justify-center gap-1">
+                <Icon name="print" className="text-[16px]" /> {t('Print (Thermal)')}
+              </button>
+              <button onClick={shareWhatsApp} className="py-2.5 rounded-lg bg-surface-container-low text-on-surface font-label-md text-label-md flex items-center justify-center gap-1">
+                <Icon name="send" className="text-[16px]" /> {t('WhatsApp')}
               </button>
             </div>
-            <div className="overflow-y-auto flex flex-col">
-              {cartBody}
-              {shown && (
-                <div className="grid grid-cols-2 gap-space-xs p-space-md pt-0 no-print">
-                  <button onClick={() => window.print()} className="py-2.5 rounded-lg bg-primary-fixed text-on-primary-fixed font-label-md text-label-md flex items-center justify-center gap-1">
-                    <Icon name="print" className="text-[16px]" /> {t('Print (Thermal)')}
-                  </button>
-                  <button onClick={shareWhatsApp} className="py-2.5 rounded-lg bg-surface-container-low text-on-surface font-label-md text-label-md flex items-center justify-center gap-1">
-                    <Icon name="send" className="text-[16px]" /> {t('WhatsApp')}
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+          )}
+        </Sheet>
       )}
     </section>
   )

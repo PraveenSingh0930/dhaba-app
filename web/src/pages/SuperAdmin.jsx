@@ -9,6 +9,7 @@ import { rupeesShort, dateTime, downloadCsv } from '../lib/format'
 import { exportShopBackup } from '../lib/backup'
 import ThemeToggle from '../components/ThemeToggle'
 import ColourPicker, { DARK_PRESETS, LIGHT_PRESETS, lighten } from '../components/ColourPicker'
+import Sheet from '../components/Sheet'
 import Login from './Login'
 import { ScreenLoader, Skeleton, SkeletonRows } from '../components/Skeleton'
 import { useToastError } from '../lib/toast'
@@ -849,23 +850,9 @@ function ShopCard({ shop, toggling, disabled, onOpen, onEdit, onToggle, onClear,
 // Shared dialog frame
 function Modal({ title, subtitle, onClose, children, wide }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-space-md bg-inverse-surface/50" onClick={onClose}>
-      <div
-        className={`w-full ${wide ? 'max-w-2xl' : 'max-w-lg'} max-h-[90vh] overflow-y-auto rounded-xl bg-surface-container-lowest shadow-2xl`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-start justify-between gap-space-md px-space-lg pt-space-lg">
-          <div>
-            <h2 className="font-headline-sm text-headline-sm text-on-surface">{title}</h2>
-            {subtitle && <p className="font-body-sm text-body-sm text-on-surface-variant mt-1">{subtitle}</p>}
-          </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-surface-container-high" aria-label={t("Close")}>
-            <Icon name="close" className="text-[20px]" />
-          </button>
-        </div>
-        <div className="px-space-lg py-space-lg flex flex-col gap-space-md">{children}</div>
-      </div>
-    </div>
+    <Sheet title={title} subtitle={subtitle} onClose={onClose} wide={wide}>
+      {children}
+    </Sheet>
   )
 }
 
@@ -935,7 +922,7 @@ function CreateShopDialog({ onClose, onCreated }) {
           Temporary password (at least 8 characters)
           <input required minLength={8} value={form.adminPassword} onChange={(e) => setForm({ ...form, adminPassword: e.target.value })} className={field} />
         </label>
-        <div className="md:col-span-2 flex justify-end gap-space-sm">
+        <div className="md:col-span-2 flex justify-end gap-space-sm sticky bottom-0 z-10 -mx-space-md sm:-mx-space-lg px-space-md sm:px-space-lg pt-space-sm pb-[max(env(safe-area-inset-bottom),0.75rem)] bg-surface-container-lowest border-t border-outline-variant/60 shadow-[0_-10px_16px_-8px_rgba(0,0,0,0.18)]">
           <button type="button" onClick={onClose} disabled={busy} className={btnGhost}>{t("Cancel")}</button>
           <button disabled={busy} className={btnPrimary}>
             {busy && <Spinner />}
@@ -1040,7 +1027,7 @@ function EditShopDialog({ shop, onClose, onSaved }) {
               </label>
             ))}
           </fieldset>
-          <div className="md:col-span-2 flex justify-end gap-space-sm">
+          <div className="md:col-span-2 flex justify-end gap-space-sm sticky bottom-0 z-10 -mx-space-md sm:-mx-space-lg px-space-md sm:px-space-lg pt-space-sm pb-[max(env(safe-area-inset-bottom),0.75rem)] bg-surface-container-lowest border-t border-outline-variant/60 shadow-[0_-10px_16px_-8px_rgba(0,0,0,0.18)]">
             <button type="button" onClick={onClose} className={btnGhost}>{t("Cancel")}</button>
             <button disabled={busy} className={btnPrimary}>
               {busy && <Spinner />}
@@ -1110,7 +1097,7 @@ function ClearDataDialog({ shop, onClose, onDone }) {
 
       {result && <p className="text-sm text-success">{result}</p>}
 
-      <div className="flex justify-end gap-space-sm">
+      <div className="flex justify-end gap-space-sm sticky bottom-0 z-10 -mx-space-md sm:-mx-space-lg px-space-md sm:px-space-lg pt-space-sm pb-[max(env(safe-area-inset-bottom),0.75rem)] bg-surface-container-lowest border-t border-outline-variant/60 shadow-[0_-10px_16px_-8px_rgba(0,0,0,0.18)]">
         <button onClick={onClose} disabled={busy} className={btnGhost}>{t("Close")}</button>
         <button onClick={clear} disabled={!ready} className="inline-flex items-center gap-2 px-space-md py-2 rounded-lg bg-error text-on-error font-label-lg text-label-lg disabled:opacity-40">
           {busy && <Spinner />}

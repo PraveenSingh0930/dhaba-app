@@ -5,6 +5,7 @@ import Spinner from '../components/Spinner'
 import { canManageMenu } from '../lib/permissions'
 import { rupees } from '../lib/format'
 import Icon from '../components/Icon'
+import Sheet from '../components/Sheet'
 import { PageSkeleton } from '../components/Skeleton'
 import { useToastError } from '../lib/toast'
 import { t } from '../lib/i18n'
@@ -424,7 +425,7 @@ export default function Menu({ me, tenant }) {
               <input type="checkbox" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} />
               {t("Show on billing screen")}
             </label>
-            <div className="flex justify-end gap-space-sm sm:col-span-2">
+            <div className="flex justify-end gap-space-sm sm:col-span-2 sticky bottom-0 z-10 -mx-space-md sm:-mx-space-lg px-space-md sm:px-space-lg pt-space-sm pb-[max(env(safe-area-inset-bottom),0.75rem)] bg-surface-container-lowest border-t border-outline-variant/60 shadow-[0_-10px_16px_-8px_rgba(0,0,0,0.18)]">
               <button type="button" onClick={() => setForm(null)} className={btnSecondary}>{t("Cancel")}</button>
               <button disabled={!!pending} className={btnPrimary}>
                 {pending === 'save-item' && <Spinner />}
@@ -446,7 +447,7 @@ export default function Menu({ me, tenant }) {
               Cold drinks,Thums Up 300 ml,40,5,bottle
             </code>
             <textarea value={csv} onChange={(e) => setCsv(e.target.value)} rows={8} className={`${fieldClass} font-mono`} />
-            <div className="flex justify-end gap-space-sm">
+            <div className="flex justify-end gap-space-sm sticky bottom-0 z-10 -mx-space-md sm:-mx-space-lg px-space-md sm:px-space-lg pt-space-sm pb-[max(env(safe-area-inset-bottom),0.75rem)] bg-surface-container-lowest border-t border-outline-variant/60 shadow-[0_-10px_16px_-8px_rgba(0,0,0,0.18)]">
               <button type="button" onClick={() => setShowImport(false)} className={btnSecondary}>{t("Cancel")}</button>
               <button type="button" onClick={() => run('import', importCsv)} disabled={!!pending} className={btnPrimary}>
                 {pending === 'import' && <Spinner />}
@@ -463,19 +464,8 @@ export default function Menu({ me, tenant }) {
 
 function Dialog({ title, onClose, children }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-space-md" onClick={onClose}>
-      <div
-        className="bg-surface-container-lowest rounded-xl shadow-xl w-full max-w-2xl p-space-md sm:p-space-xl flex flex-col gap-space-lg max-h-[90vh] overflow-y-auto"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between">
-          <h3 className="font-headline-md text-headline-md text-on-surface">{title}</h3>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-surface-container text-on-surface-variant" title={t("Close")}>
-            <Icon name="close" className="text-[20px]" />
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
+    <Sheet title={title} onClose={onClose} wide>
+      {children}
+    </Sheet>
   )
 }

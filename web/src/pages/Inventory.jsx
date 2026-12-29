@@ -414,11 +414,11 @@ export default function Inventory({ me, tenant }) {
 
 function Modal({ children, onClose }) {
   return (
-    <div className="fixed inset-0 z-50 bg-inverse-surface/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-space-lg" onClick={onClose}>
-      <div className="relative w-full max-w-2xl max-h-[92dvh] sm:max-h-[90vh] flex flex-col bg-surface-container-lowest rounded-t-2xl sm:rounded-xl shadow-2xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
-        <div className="sm:hidden mx-auto mt-2 mb-1 h-1.5 w-10 rounded-full bg-outline-variant shrink-0" />
+    <div className="sheet-backdrop fixed inset-0 z-50 flex items-end justify-center bg-inverse-surface/55 backdrop-blur-[2px] sm:items-center sm:p-space-lg" onClick={onClose}>
+      <div className="sheet-panel relative flex w-full sm:max-w-2xl max-h-[92dvh] sm:max-h-[88vh] flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl bg-surface-container-lowest shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="mx-auto mt-2 mb-1 h-1.5 w-11 shrink-0 rounded-full bg-outline-variant sm:hidden" />
         <div className="hidden sm:block h-2 w-full bg-primary shrink-0" />
-        <div className="flex-1 min-h-0 overflow-y-auto flex flex-col">
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]">
           {children}
         </div>
       </div>
@@ -532,7 +532,7 @@ function AddItemModal({ onClose, onSaved, tenantId }) {
           <span className="font-body-sm text-body-sm text-on-surface-variant">{t("Used to work out food cost and profit in Reports")}</span>
         </div>
 
-        <div className="flex justify-end gap-space-sm pt-space-sm pb-space-md">
+        <div className="flex justify-end gap-space-sm sticky bottom-0 z-10 -mx-space-md sm:-mx-space-xl px-space-md sm:px-space-xl pt-space-sm pb-[max(env(safe-area-inset-bottom),0.75rem)] bg-surface-container-lowest border-t border-outline-variant/60 shadow-[0_-10px_16px_-8px_rgba(0,0,0,0.18)]">
           <button type="button" onClick={onClose} className="px-space-md py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container font-label-lg text-label-lg">{t("Cancel")}</button>
           <button type="submit" disabled={busy} className="inline-flex items-center gap-2 px-space-lg py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg shadow-md hover:bg-primary-container disabled:opacity-60">
             {busy && <Spinner />}
