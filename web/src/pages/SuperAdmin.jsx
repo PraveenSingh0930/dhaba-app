@@ -9,7 +9,7 @@ import { rupeesShort, dateTime, downloadCsv } from '../lib/format'
 import { exportShopBackup } from '../lib/backup'
 import ThemeToggle from '../components/ThemeToggle'
 import ColourPicker, { DARK_PRESETS, LIGHT_PRESETS, lighten } from '../components/ColourPicker'
-import Sheet from '../components/Sheet'
+import Sheet, { sheetCancelBtn, sheetSaveBtn } from '../components/Sheet'
 import Login from './Login'
 import { ScreenLoader, Skeleton, SkeletonRows } from '../components/Skeleton'
 import { useToastError } from '../lib/toast'
@@ -848,9 +848,9 @@ function ShopCard({ shop, toggling, disabled, onOpen, onEdit, onToggle, onClear,
 }
 
 // Shared dialog frame
-function Modal({ title, subtitle, onClose, children, wide }) {
+function Modal({ title, subtitle, onClose, children, wide, actions }) {
   return (
-    <Sheet title={title} subtitle={subtitle} onClose={onClose} wide={wide}>
+    <Sheet title={title} subtitle={subtitle} onClose={onClose} wide={wide} actions={actions}>
       {children}
     </Sheet>
   )
@@ -896,8 +896,19 @@ function CreateShopDialog({ onClose, onCreated }) {
   }
 
   return (
-    <Modal title={t("New shop")} subtitle={t("Creates the shop and its first Admin. You can add more staff later.")} onClose={busy ? () => {} : onClose} wide>
-      <form onSubmit={submit} className="grid gap-space-md md:grid-cols-2">
+    <Modal
+      title={t("New shop")}
+      subtitle={t("Creates the shop and its first Admin. You can add more staff later.")}
+      onClose={busy ? () => {} : onClose}
+      wide
+      actions={
+        <>
+          <button type="button" onClick={onClose} disabled={busy} className={sheetCancelBtn}>{t("Cancel")}</button>
+          <button type="submit" form="create-shop-form" disabled={busy} className={sheetSaveBtn}>{busy ? t("Creating...") : t("Create shop")}</button>
+        </>
+      }
+    >
+      <form id="create-shop-form" onSubmit={submit} className="grid gap-space-md md:grid-cols-2">
         <label className={labelCls}>
           {t("Shop name")}
           <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={field} />
@@ -922,7 +933,7 @@ function CreateShopDialog({ onClose, onCreated }) {
           Temporary password (at least 8 characters)
           <input required minLength={8} value={form.adminPassword} onChange={(e) => setForm({ ...form, adminPassword: e.target.value })} className={field} />
         </label>
-        <div className="md:col-span-2 flex justify-end gap-space-sm sticky bottom-0 z-10 -mx-space-md sm:-mx-space-lg px-space-md sm:px-space-lg pt-space-sm pb-[max(env(safe-area-inset-bottom),0.75rem)] bg-surface-container-lowest border-t border-outline-variant/60 shadow-[0_-10px_16px_-8px_rgba(0,0,0,0.18)]">
+        <div className="md:col-span-2 flex justify-end gap-space-sm max-sm:hidden sticky bottom-0 z-10 -mx-space-md sm:-mx-space-lg px-space-md sm:px-space-lg pt-space-sm pb-[max(env(safe-area-inset-bottom),0.75rem)] bg-surface-container-lowest border-t border-outline-variant/60 shadow-[0_-10px_16px_-8px_rgba(0,0,0,0.18)]">
           <button type="button" onClick={onClose} disabled={busy} className={btnGhost}>{t("Cancel")}</button>
           <button disabled={busy} className={btnPrimary}>
             {busy && <Spinner />}
@@ -980,7 +991,18 @@ function EditShopDialog({ shop, onClose, onSaved }) {
   }
 
   return (
-    <Modal title={t("Edit {name}", { name: shop.name })} subtitle={t("Shop code /{slug} stays the same.", { slug: shop.slug })} onClose={onClose} wide>
+    <Modal
+      title={t("Edit {name}", { name: shop.name })}
+      subtitle={t("Shop code /{slug} stays the same.", { slug: shop.slug })}
+      onClose={onClose}
+      wide
+      actions={
+        <>
+          <button type="button" onClick={onClose} className={sheetCancelBtn}>{t("Cancel")}</button>
+          <button type="submit" form="edit-shop-form" disabled={busy || !form} className={sheetSaveBtn}>{busy ? t("Saving...") : t("Save details")}</button>
+        </>
+      }
+    >
       {!form ? (
         <div className="grid gap-space-md md:grid-cols-2" role="status" aria-label={t("Loading details...")}>
           {[0, 1, 2, 3, 4, 5].map((i) => (
@@ -991,7 +1013,7 @@ function EditShopDialog({ shop, onClose, onSaved }) {
           ))}
         </div>
       ) : (
-        <form onSubmit={save} className="grid gap-space-md md:grid-cols-2">
+        <form id="edit-shop-form" onSubmit={save} className="grid gap-space-md md:grid-cols-2">
           <label className={labelCls}>
             {t("Shop name")}
             <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={field} />
@@ -1027,7 +1049,7 @@ function EditShopDialog({ shop, onClose, onSaved }) {
               </label>
             ))}
           </fieldset>
-          <div className="md:col-span-2 flex justify-end gap-space-sm sticky bottom-0 z-10 -mx-space-md sm:-mx-space-lg px-space-md sm:px-space-lg pt-space-sm pb-[max(env(safe-area-inset-bottom),0.75rem)] bg-surface-container-lowest border-t border-outline-variant/60 shadow-[0_-10px_16px_-8px_rgba(0,0,0,0.18)]">
+          <div className="md:col-span-2 flex justify-end gap-space-sm max-sm:hidden sticky bottom-0 z-10 -mx-space-md sm:-mx-space-lg px-space-md sm:px-space-lg pt-space-sm pb-[max(env(safe-area-inset-bottom),0.75rem)] bg-surface-container-lowest border-t border-outline-variant/60 shadow-[0_-10px_16px_-8px_rgba(0,0,0,0.18)]">
             <button type="button" onClick={onClose} className={btnGhost}>{t("Cancel")}</button>
             <button disabled={busy} className={btnPrimary}>
               {busy && <Spinner />}
@@ -1077,7 +1099,17 @@ function ClearDataDialog({ shop, onClose, onDone }) {
   }
 
   return (
-    <Modal title={`Clear data for ${shop.name}`} subtitle={t("This cannot be undone. The shop, its branding and settings stay.")} onClose={busy ? () => {} : onClose}>
+    <Modal
+      title={`Clear data for ${shop.name}`}
+      subtitle={t("This cannot be undone. The shop, its branding and settings stay.")}
+      onClose={busy ? () => {} : onClose}
+      actions={
+        <>
+          <button type="button" onClick={onClose} disabled={busy} className={sheetCancelBtn}>{t("Close")}</button>
+          <button type="button" onClick={clear} disabled={!ready} className={sheetSaveBtn}>{busy ? t("Clearing...") : t("Clear selected data")}</button>
+        </>
+      }
+    >
       <div className="flex flex-col gap-2">
         {CLEAR_OPTIONS.map((o) => (
           <label key={o.id} className={`flex items-start gap-3 p-space-sm rounded-lg cursor-pointer ${picked[o.id] ? 'bg-error-container/40' : 'bg-surface-container-low'}`}>
@@ -1097,7 +1129,7 @@ function ClearDataDialog({ shop, onClose, onDone }) {
 
       {result && <p className="text-sm text-success">{result}</p>}
 
-      <div className="flex justify-end gap-space-sm sticky bottom-0 z-10 -mx-space-md sm:-mx-space-lg px-space-md sm:px-space-lg pt-space-sm pb-[max(env(safe-area-inset-bottom),0.75rem)] bg-surface-container-lowest border-t border-outline-variant/60 shadow-[0_-10px_16px_-8px_rgba(0,0,0,0.18)]">
+      <div className="flex justify-end gap-space-sm max-sm:hidden sticky bottom-0 z-10 -mx-space-md sm:-mx-space-lg px-space-md sm:px-space-lg pt-space-sm pb-[max(env(safe-area-inset-bottom),0.75rem)] bg-surface-container-lowest border-t border-outline-variant/60 shadow-[0_-10px_16px_-8px_rgba(0,0,0,0.18)]">
         <button onClick={onClose} disabled={busy} className={btnGhost}>{t("Close")}</button>
         <button onClick={clear} disabled={!ready} className="inline-flex items-center gap-2 px-space-md py-2 rounded-lg bg-error text-on-error font-label-lg text-label-lg disabled:opacity-40">
           {busy && <Spinner />}

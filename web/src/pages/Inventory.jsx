@@ -1,3 +1,4 @@
+import { sheetCancelBtn, sheetSaveBtn } from '../components/Sheet'
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import Icon from '../components/Icon'
@@ -426,7 +427,7 @@ function Modal({ children, onClose }) {
   )
 }
 
-function ModalHeader({ icon, title, subtitle, onClose }) {
+function ModalHeader({ icon, title, subtitle, onClose, actions }) {
   return (
     <div className="px-space-md sm:px-space-xl pt-space-sm sm:pt-space-lg pb-space-sm flex items-start justify-between gap-space-sm">
       <div className="flex items-center gap-space-md">
@@ -438,6 +439,7 @@ function ModalHeader({ icon, title, subtitle, onClose }) {
           <p className="font-body-md text-body-md text-on-surface-variant">{subtitle}</p>
         </div>
       </div>
+      {actions && <div className="flex shrink-0 items-center gap-2 sm:hidden">{actions}</div>}
       <button onClick={onClose} className="w-9 h-9 rounded-full bg-surface-container hover:bg-surface-container-high flex items-center justify-center text-on-surface-variant hover:text-on-surface transition-colors">
         <Icon name="close" className="text-[20px]" />
       </button>
@@ -487,8 +489,19 @@ function AddItemModal({ onClose, onSaved, tenantId }) {
 
   return (
     <Modal onClose={onClose}>
-      <ModalHeader icon="post_add" title={t("Add New Inventory Item")} subtitle={t("Add an ingredient or raw material to track.")} onClose={onClose} />
-      <form onSubmit={save} className="px-space-md sm:px-space-xl py-space-md flex flex-col gap-space-md">
+      <ModalHeader
+        icon="post_add"
+        title={t("Add New Inventory Item")}
+        subtitle={t("Add an ingredient or raw material to track.")}
+        onClose={onClose}
+        actions={
+          <>
+            <button type="button" onClick={onClose} disabled={busy} className={sheetCancelBtn}>{t("Cancel")}</button>
+            <button type="submit" form="inventory-add-form" disabled={busy} className={sheetSaveBtn}>{busy ? t("Saving...") : t("Save item")}</button>
+          </>
+        }
+      />
+      <form id="inventory-add-form" onSubmit={save} className="px-space-md sm:px-space-xl py-space-md flex flex-col gap-space-md">
         <div className="flex flex-col gap-1.5">
           <label className="font-label-lg text-label-lg text-on-surface flex items-center justify-between">
             <span>{t("Item name")}</span>
@@ -532,7 +545,7 @@ function AddItemModal({ onClose, onSaved, tenantId }) {
           <span className="font-body-sm text-body-sm text-on-surface-variant">{t("Used to work out food cost and profit in Reports")}</span>
         </div>
 
-        <div className="flex justify-end gap-space-sm sticky bottom-0 z-10 -mx-space-md sm:-mx-space-xl px-space-md sm:px-space-xl pt-space-sm pb-[max(env(safe-area-inset-bottom),0.75rem)] bg-surface-container-lowest border-t border-outline-variant/60 shadow-[0_-10px_16px_-8px_rgba(0,0,0,0.18)]">
+        <div className="flex justify-end gap-space-sm max-sm:hidden sticky bottom-0 z-10 -mx-space-md sm:-mx-space-xl px-space-md sm:px-space-xl pt-space-sm pb-[max(env(safe-area-inset-bottom),0.75rem)] bg-surface-container-lowest border-t border-outline-variant/60 shadow-[0_-10px_16px_-8px_rgba(0,0,0,0.18)]">
           <button type="button" onClick={onClose} className="px-space-md py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container font-label-lg text-label-lg">{t("Cancel")}</button>
           <button type="submit" disabled={busy} className="inline-flex items-center gap-2 px-space-lg py-2.5 rounded-lg bg-primary text-on-primary font-label-lg text-label-lg shadow-md hover:bg-primary-container disabled:opacity-60">
             {busy && <Spinner />}
@@ -592,7 +605,18 @@ function AdjustModal({ item, initialType, onClose, onSaved, tenantId }) {
 
   return (
     <Modal onClose={onClose}>
-      <ModalHeader icon="inventory_2" title={t("Update Stock: {name}", { name: item.name })} subtitle={t("Current: {qty} {unit}", { qty: fmtQty(current), unit: item.unit })} onClose={onClose} />
+      <ModalHeader
+        icon="inventory_2"
+        title={t("Update Stock: {name}", { name: item.name })}
+        subtitle={t("Current: {qty} {unit}", { qty: fmtQty(current), unit: item.unit })}
+        onClose={onClose}
+        actions={
+          <>
+            <button type="button" onClick={onClose} disabled={busy} className={sheetCancelBtn}>{t("Cancel")}</button>
+            <button type="button" onClick={save} disabled={busy} className={sheetSaveBtn}>{busy ? t("Saving...") : t("Save stock update")}</button>
+          </>
+        }
+      />
       <form onSubmit={save} className="flex flex-col gap-space-md px-space-md sm:px-space-xl py-space-sm sm:py-space-md">
         <div className="flex flex-col gap-2">
           <span className="font-label-lg text-label-lg text-on-surface">{t("Action")}</span>
@@ -647,7 +671,7 @@ function AdjustModal({ item, initialType, onClose, onSaved, tenantId }) {
         </div>
       </form>
 
-      <div className="sticky bottom-0 mt-auto flex gap-space-sm px-space-md sm:px-space-xl py-space-md bg-surface-container-lowest border-t border-surface-container">
+      <div className="max-sm:hidden sticky bottom-0 mt-auto flex gap-space-sm px-space-md sm:px-space-xl py-space-md bg-surface-container-lowest border-t border-surface-container">
         <button type="button" onClick={onClose} className="flex-1 sm:flex-none px-space-md py-3 sm:py-2.5 rounded-xl bg-surface-container-low sm:bg-transparent text-on-surface-variant hover:bg-surface-container font-label-lg text-label-lg">{t("Cancel")}</button>
         <button type="button" onClick={save} disabled={busy} className="flex-[2] sm:flex-none inline-flex items-center justify-center gap-2 px-space-lg py-3 sm:py-2.5 rounded-xl bg-primary text-on-primary font-label-lg text-label-lg shadow-md hover:bg-primary-container disabled:opacity-60">
           {busy && <Spinner />}

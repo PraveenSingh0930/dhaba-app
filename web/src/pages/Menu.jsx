@@ -5,7 +5,7 @@ import Spinner from '../components/Spinner'
 import { canManageMenu } from '../lib/permissions'
 import { rupees } from '../lib/format'
 import Icon from '../components/Icon'
-import Sheet from '../components/Sheet'
+import Sheet, { sheetCancelBtn, sheetSaveBtn } from '../components/Sheet'
 import { PageSkeleton } from '../components/Skeleton'
 import { useToastError } from '../lib/toast'
 import { t } from '../lib/i18n'
@@ -391,8 +391,17 @@ export default function Menu({ me, tenant }) {
 
       {/* Add / edit item dialog */}
       {form && (
-        <Dialog title={form.id ? t("Edit item") : t("Add item")} onClose={() => setForm(null)}>
-          <form onSubmit={(e) => run('save-item', () => saveItem(e))} className="grid gap-space-md sm:grid-cols-2">
+        <Dialog
+          title={form.id ? t("Edit item") : t("Add item")}
+          onClose={() => setForm(null)}
+          actions={
+            <>
+              <button type="button" onClick={() => setForm(null)} className={sheetCancelBtn}>{t("Cancel")}</button>
+              <button type="submit" form="menu-item-form" disabled={!!pending} className={sheetSaveBtn}>{form.id ? t("Save changes") : t("Add item")}</button>
+            </>
+          }
+        >
+          <form id="menu-item-form" onSubmit={(e) => run('save-item', () => saveItem(e))} className="grid gap-space-md sm:grid-cols-2">
             <label className={`${labelClass} sm:col-span-2`}>
               {t("Item name")}
               <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={fieldClass} />
@@ -425,7 +434,7 @@ export default function Menu({ me, tenant }) {
               <input type="checkbox" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} />
               {t("Show on billing screen")}
             </label>
-            <div className="flex justify-end gap-space-sm sm:col-span-2 sticky bottom-0 z-10 -mx-space-md sm:-mx-space-lg px-space-md sm:px-space-lg pt-space-sm pb-[max(env(safe-area-inset-bottom),0.75rem)] bg-surface-container-lowest border-t border-outline-variant/60 shadow-[0_-10px_16px_-8px_rgba(0,0,0,0.18)]">
+            <div className="flex justify-end gap-space-sm sm:col-span-2 max-sm:hidden sticky bottom-0 z-10 -mx-space-md sm:-mx-space-lg px-space-md sm:px-space-lg pt-space-sm pb-[max(env(safe-area-inset-bottom),0.75rem)] bg-surface-container-lowest border-t border-outline-variant/60 shadow-[0_-10px_16px_-8px_rgba(0,0,0,0.18)]">
               <button type="button" onClick={() => setForm(null)} className={btnSecondary}>{t("Cancel")}</button>
               <button disabled={!!pending} className={btnPrimary}>
                 {pending === 'save-item' && <Spinner />}
@@ -438,7 +447,16 @@ export default function Menu({ me, tenant }) {
 
       {/* CSV import dialog */}
       {showImport && (
-        <Dialog title={t("Import many items")} onClose={() => setShowImport(false)}>
+        <Dialog
+          title={t("Import many items")}
+          onClose={() => setShowImport(false)}
+          actions={
+            <>
+              <button type="button" onClick={() => setShowImport(false)} className={sheetCancelBtn}>{t("Cancel")}</button>
+              <button type="button" onClick={() => run('import', importCsv)} disabled={!!pending} className={sheetSaveBtn}>Import</button>
+            </>
+          }
+        >
           <div className="flex flex-col gap-space-md">
             <p className="font-body-sm text-body-sm text-on-surface-variant">
               One item per line: category, item, price, tax percent, unit. Missing categories are created automatically.
@@ -447,7 +465,7 @@ export default function Menu({ me, tenant }) {
               Cold drinks,Thums Up 300 ml,40,5,bottle
             </code>
             <textarea value={csv} onChange={(e) => setCsv(e.target.value)} rows={8} className={`${fieldClass} font-mono`} />
-            <div className="flex justify-end gap-space-sm sticky bottom-0 z-10 -mx-space-md sm:-mx-space-lg px-space-md sm:px-space-lg pt-space-sm pb-[max(env(safe-area-inset-bottom),0.75rem)] bg-surface-container-lowest border-t border-outline-variant/60 shadow-[0_-10px_16px_-8px_rgba(0,0,0,0.18)]">
+            <div className="flex justify-end gap-space-sm max-sm:hidden sticky bottom-0 z-10 -mx-space-md sm:-mx-space-lg px-space-md sm:px-space-lg pt-space-sm pb-[max(env(safe-area-inset-bottom),0.75rem)] bg-surface-container-lowest border-t border-outline-variant/60 shadow-[0_-10px_16px_-8px_rgba(0,0,0,0.18)]">
               <button type="button" onClick={() => setShowImport(false)} className={btnSecondary}>{t("Cancel")}</button>
               <button type="button" onClick={() => run('import', importCsv)} disabled={!!pending} className={btnPrimary}>
                 {pending === 'import' && <Spinner />}
@@ -462,9 +480,9 @@ export default function Menu({ me, tenant }) {
 }
 
 
-function Dialog({ title, onClose, children }) {
+function Dialog({ title, onClose, children, actions }) {
   return (
-    <Sheet title={title} onClose={onClose} wide>
+    <Sheet title={title} onClose={onClose} wide actions={actions}>
       {children}
     </Sheet>
   )
