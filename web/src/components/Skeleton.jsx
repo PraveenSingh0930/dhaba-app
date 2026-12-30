@@ -131,7 +131,8 @@ export function PageSkeleton({ variant = 'rows' }) {
     body = <SkeletonRows rows={7} />
   }
   return (
-    <div className="flex flex-col gap-space-lg" role="status" aria-label="Loading">
+    // Holds a steady height while the page loads, so switching tabs does not make the page jump
+    <div className="flex min-h-[70dvh] flex-col gap-space-lg" role="status" aria-label="Loading">
       {header}
       {body}
     </div>

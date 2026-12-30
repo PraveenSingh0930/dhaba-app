@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import Icon from '../components/Icon'
-import Spinner from '../components/Spinner'
 import TrendAnalytics from '../components/TrendAnalytics'
 import { rupees, rupeesShort, dateTime, qty as fmtQty } from '../lib/format'
-import { PageSkeleton } from '../components/Skeleton'
+import { SkeletonRows } from '../components/Skeleton'
 import { useToastError } from '../lib/toast'
 import { t } from '../lib/i18n'
 
@@ -44,7 +43,7 @@ export default function Dashboard({ onNavigate, tenant }) {
   const [orders, setOrders] = useState([])
   const [stock, setStock] = useState([])
   const [, setError] = useToastError()
-  const [loading, setLoading] = useState(false)
+  const [, setLoading] = useState(false)
   const [trendOrders, setTrendOrders] = useState([])
   const [menuNames, setMenuNames] = useState([])
 
@@ -143,12 +142,8 @@ export default function Dashboard({ onNavigate, tenant }) {
 
   const maxHour = Math.max(1, ...stats.hourly)
 
-  if (!ready) return <PageSkeleton variant="dashboard" />
-
-  return (
-    <section className="flex flex-col gap-space-lg max-w-7xl mx-auto w-full">
-
-      {/* Header */}
+  const header = (
+    <>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-space-sm bg-surface-container-lowest p-space-md rounded-xl shadow-sm">
         <div className="flex items-center gap-space-sm">
           <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
@@ -167,12 +162,27 @@ export default function Dashboard({ onNavigate, tenant }) {
               onClick={() => setRange(r.id)}
               className={`inline-flex items-center gap-1 font-label-md text-label-md px-space-md py-1.5 rounded-lg transition-colors ${range === r.id ? 'bg-primary text-on-primary shadow-sm' : 'bg-surface-container-low text-on-surface hover:bg-surface-container-high'}`}
             >
-              {loading && range === r.id && <Spinner />}
               {t(r.label)}
             </button>
           ))}
         </div>
       </div>
+    </>
+  )
+
+  if (!ready) {
+    return (
+      <section className="flex flex-col gap-space-lg max-w-7xl mx-auto w-full">
+        {header}
+        <SkeletonRows rows={5} />
+      </section>
+    )
+  }
+
+  return (
+    <section className="flex flex-col gap-space-lg max-w-7xl mx-auto w-full">
+
+      {header}
 
       {/* KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-space-md">

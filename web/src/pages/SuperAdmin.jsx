@@ -57,6 +57,7 @@ const TABS = [
   { id: 'shops', label: 'Shops', icon: 'storefront' },
   { id: 'notices', label: 'Notices', icon: 'campaign' },
   { id: 'telegram', label: 'Telegram', icon: 'send' },
+  { id: 'usage', label: 'Usage', icon: 'monitoring' },
   { id: 'activity', label: 'Activity', icon: 'history' },
 ]
 
@@ -89,6 +90,7 @@ export default function SuperAdmin() {
 function Console({ profile, onSignOut, signingOut }) {
   const [telegram, setTelegram] = useState({ health: null, shops: [] })
   const [notices, setNotices] = useState([])
+  const [dbBytes, setDbBytes] = useState(null)
   const [shops, setShops] = useState([])
   const [audit, setAudit] = useState([])
   const [tab, setTab] = useState('overview')
@@ -114,6 +116,8 @@ function Console({ profile, onSignOut, signingOut }) {
       health: health.error ? { error: t('Could not load the bot status. Check the telegram-health function.') } : health.data,
     })
     setNotices(notes.error ? [] : notes.data)
+    const usage = await supabase.rpc('platform_db_usage')
+    if (!usage.error) setDbBytes(Number(usage.data?.[0]?.db_bytes ?? 0))
   }
 
   async function backupShop(shop) {
@@ -434,6 +438,8 @@ function Console({ profile, onSignOut, signingOut }) {
 
         {tab === 'telegram' && <TelegramPanel health={telegram.health} rows={telegram.shops} loading={!platformReady} />}
 
+        {tab === 'usage' && <UsagePanel dbBytes={dbBytes} />}
+
         {tab === 'activity' && (
           <section className={`${panel} flex flex-col gap-space-md`}>
             <SectionHeader icon="history" title={t("Activity")} subtitle={t("Recent changes across the platform")}>
@@ -653,6 +659,132 @@ function NoticesPanel({ shops, notices, loading, onDone }) {
             )
           })}
         </ul>
+      </section>
+    </div>
+  )
+}
+
+// Supabase plan limits. Source: Supabase pricing and realtime limit pages.
+const USAGE_FREE = { messages: 2000000, connections: 200, db: 500 * 1024 * 1024 }
+const USAGE_KEY = 'dhabapos-supabase-usage'
+
+function readUsage() {
+  try {
+    return JSON.parse(localStorage.getItem(USAGE_KEY) || '{}')
+  } catch {
+    return {}
+  }
+}
+
+function formatBytes(bytes) {
+  if (!bytes) return '0 MB'
+  return bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(2)} GB` : `${(bytes / 1024 ** 2).toFixed(0)} MB`
+}
+
+function UsageBar({ label, used, limit, pct, detail }) {
+  const width = Math.min(100, Math.max(0, pct))
+  const tone = pct >= 80 ? 'bg-error' : pct >= 60 ? 'bg-primary' : 'bg-tertiary'
+  return (
+    <div className="rounded-xl bg-surface-container-low p-space-md flex flex-col gap-2">
+      <div className="flex items-baseline justify-between gap-space-sm">
+        <span className="font-label-md text-label-md text-on-surface">{label}</span>
+        <span className="font-label-sm text-label-sm text-on-surface-variant">{detail}</span>
+      </div>
+      <div className="h-2.5 w-full overflow-hidden rounded-full bg-surface-container-highest">
+        <div className={`h-full rounded-full transition-[width] duration-500 ${tone}`} style={{ width: `${width}%` }} />
+      </div>
+      <p className="font-label-sm text-label-sm text-on-surface-variant">{t("{pct}% of the Free plan's {limit}", { pct: Math.round(pct), limit: used == null ? '' : limit })}</p>
+    </div>
+  )
+}
+
+function UsagePanel({ dbBytes }) {
+  const [entered, setEntered] = useState(readUsage)
+  const messages = Number(entered.messages) || 0
+  const connections = Number(entered.connections) || 0
+  const msgPct = (messages / USAGE_FREE.messages) * 100
+  const connPct = (connections / USAGE_FREE.connections) * 100
+  const dbPct = ((dbBytes || 0) / USAGE_FREE.db) * 100
+  const worst = Math.max(msgPct, connPct, dbPct)
+  const verdict =
+    worst >= 80
+      ? { tone: 'bg-error-container text-on-error-container', icon: 'trending_up', text: t('Consider upgrading to Pro. A limit is above 80% of the Free plan.') }
+      : worst >= 60
+        ? { tone: 'bg-primary-fixed text-on-primary-fixed', icon: 'visibility', text: t('Getting close. Check again before the month ends.') }
+        : { tone: 'bg-tertiary-fixed/50 text-on-tertiary-fixed', icon: 'check_circle', text: t('Stay on Free. Everything is well within the limits.') }
+
+  function update(key, value) {
+    const next = { ...entered, [key]: value }
+    setEntered(next)
+    try {
+      localStorage.setItem(USAGE_KEY, JSON.stringify(next))
+    } catch {
+      // Not remembered on this device; still shown for this visit
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-space-lg">
+      <section className={`${panel} flex flex-col gap-space-md`}>
+        <SectionHeader icon="monitoring" title={t("Supabase usage")} subtitle={t("Enter the figures from the Usage page in Supabase. The database size is read live.")}>
+          <a
+            href="https://supabase.com/dashboard/project/hfduptdjrcqbiuoqdxku"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 rounded-lg bg-surface-container-high px-3 py-2 font-label-md text-label-md text-on-surface hover:bg-surface-container-highest"
+          >
+            <Icon name="open_in_new" className="text-[16px]" />
+            {t("Open Supabase")}
+          </a>
+        </SectionHeader>
+
+        <div className={`rounded-xl p-space-md flex items-start gap-space-sm ${verdict.tone}`}>
+          <Icon name={verdict.icon} className="text-[22px] mt-0.5" />
+          <p className="font-body-md text-body-md">{verdict.text}</p>
+        </div>
+
+        <div className="grid gap-space-md md:grid-cols-2">
+          <div className="flex flex-col gap-space-sm">
+            <label className="flex flex-col gap-1">
+              <span className="font-label-md text-label-md text-on-surface-variant">{t("Realtime messages this month")}</span>
+              <input type="number" min="0" inputMode="numeric" value={entered.messages ?? ''} onChange={(e) => update('messages', e.target.value)} placeholder="0" className="rounded-lg bg-surface-container-low px-space-md py-2.5 font-body-md text-body-md text-on-surface" />
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="font-label-md text-label-md text-on-surface-variant">{t("Highest concurrent connections")}</span>
+              <input type="number" min="0" inputMode="numeric" value={entered.connections ?? ''} onChange={(e) => update('connections', e.target.value)} placeholder="0" className="rounded-lg bg-surface-container-low px-space-md py-2.5 font-body-md text-body-md text-on-surface" />
+            </label>
+          </div>
+          <div className="flex flex-col gap-space-sm">
+            <UsageBar label={t("Realtime messages")} used={messages} limit="2M" pct={msgPct} detail={`${messages.toLocaleString('en-IN')} / 2M`} />
+            <UsageBar label={t("Peak connections")} used={connections} limit="200" pct={connPct} detail={`${connections} / 200`} />
+          </div>
+        </div>
+
+        <UsageBar label={t("Database size")} used={dbBytes} limit="500 MB" pct={dbPct} detail={dbBytes == null ? t("Loading...") : `${formatBytes(dbBytes)} / 500 MB`} />
+        <p className="font-label-sm text-label-sm text-on-surface-variant">{t("Each open shop tab uses one realtime connection, so a busy day with many staff can push connections up quickly.")}</p>
+      </section>
+
+      <section className={`${panel} flex flex-col gap-space-md`}>
+        <SectionHeader icon="compare_arrows" title={t("Free or Pro")} subtitle={t("Limits that matter for this app. Pro is billed per organization, plus usage beyond the included amounts.")} />
+        <div className="overflow-x-auto">
+          <table className="w-full text-left font-body-md text-body-md">
+            <thead>
+              <tr className="text-on-surface-variant">
+                <th className="py-2 font-label-md">{t("Limit")}</th>
+                <th className="py-2 font-label-md">{t("Free")}</th>
+                <th className="py-2 font-label-md">{t("Pro")}</th>
+              </tr>
+            </thead>
+            <tbody className="text-on-surface">
+              <tr className="border-t border-outline-variant/40"><td className="py-2">{t("Realtime messages a month")}</td><td>2 million</td><td>5 million, then $2.50 per million</td></tr>
+              <tr className="border-t border-outline-variant/40"><td className="py-2">{t("Realtime peak connections")}</td><td>200</td><td>500, then $10 per 1,000</td></tr>
+              <tr className="border-t border-outline-variant/40"><td className="py-2">{t("Database size")}</td><td>500 MB</td><td>8 GB per project</td></tr>
+              <tr className="border-t border-outline-variant/40"><td className="py-2">{t("Bandwidth")}</td><td>5 GB a month</td><td>250 GB a month</td></tr>
+              <tr className="border-t border-outline-variant/40"><td className="py-2">{t("Price")}</td><td>$0</td><td>$25 a month per organization</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p className="font-label-sm text-label-sm text-on-surface-variant">{t("Upgrade when a limit stays above 80%, or when the Free plan's pause after a week of inactivity would hurt a live shop.")}</p>
       </section>
     </div>
   )

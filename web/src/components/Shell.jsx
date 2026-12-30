@@ -94,7 +94,7 @@ export default function Shell({ profile, tenant, tabs, page, onNavigate, onSignO
           <div className="flex items-center gap-space-md shrink-0">
             {featureOn(tenant, 'darkmode') && <ThemeToggle />}
             <LanguageSwitch className="hidden sm:inline-flex" />
-            <div className="flex items-center gap-space-sm bg-surface-container-low px-space-sm py-space-xs rounded-full">
+            <div className="hidden md:flex items-center gap-space-sm bg-surface-container-low px-space-sm py-space-xs rounded-full">
               <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center">
                 <Icon name="person" className="text-on-primary text-[18px]" />
               </div>

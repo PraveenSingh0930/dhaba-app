@@ -1,7 +1,15 @@
+import Icon from './Icon'
 import { t } from '../lib/i18n'
 
 export const LIGHT_PRESETS = ['#8d4b00', '#b3261e', '#1d6f42', '#0b57d0', '#6750a4', '#c2410c', '#0f766e', '#be185d', '#334155']
 export const DARK_PRESETS = ['#ffb77d', '#ffb4ab', '#85f8c4', '#a8c8ff', '#d0bcff', '#ffd599', '#7fd6cc', '#f8a8c8', '#cbd5e1']
+
+// Black or white, whichever reads better on the swatch colour
+function inkFor(hex) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
+  return luminance > 0.55 ? '#1f1400' : '#ffffff'
+}
 
 // Lighter version of a colour, used as the automatic dark-mode colour
 export function lighten(hex, weight = 0.3) {
@@ -41,9 +49,20 @@ export default function ColourPicker({ label, value, fallback, presets, onChange
             title={c}
             aria-label={t('Use colour {c}', { c })}
             onClick={() => onChange(c)}
+            aria-pressed={shown === c}
             style={{ backgroundColor: c }}
-            className={`w-7 h-7 rounded-full border-2 transition-transform ${shown === c ? 'border-on-surface scale-110' : 'border-white shadow-sm'}`}
-          />
+            className={`flex h-7 w-7 items-center justify-center rounded-full transition-transform ${
+              shown === c
+                ? 'scale-110 ring-2 ring-primary ring-offset-2 ring-offset-surface-container-lowest'
+                : 'ring-1 ring-black/15 dark:ring-white/25'
+            }`}
+          >
+            {shown === c && (
+              <span style={{ color: inkFor(c) }} className="flex">
+                <Icon name="check" className="text-[16px]" />
+              </span>
+            )}
+          </button>
         ))}
       </div>
     </div>

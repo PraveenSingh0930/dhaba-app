@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import Icon from '../components/Icon'
 import Spinner from '../components/Spinner'
-import { PageSkeleton } from '../components/Skeleton'
+import { SkeletonRows } from '../components/Skeleton'
 import { useToastError } from '../lib/toast'
 import { rupees, qty as fmtQty, localDate, startOfLocalDay, endOfLocalDay, dateTime } from '../lib/format'
 import { t } from '../lib/i18n'
@@ -234,14 +234,7 @@ export default function Reports({ tenant }) {
     setRefresh((n) => n + 1)
   }
 
-  if (!ready || !calc) return <PageSkeleton variant="rows" />
-
-  const countedNumber = counted === '' ? null : Number(counted)
-  const todayDifference = countedNumber === null ? null : countedNumber - data.cashToday
-  const alreadyClosedToday = data.closings.some((c) => c.closing_date === localDate(0))
-
-  return (
-    <div className="flex flex-col gap-space-lg">
+  const header = (
       <div className="flex flex-wrap items-center justify-between gap-space-md">
         <div>
           <h1 className="font-headline-lg text-headline-lg text-on-surface">{t('Reports')}</h1>
@@ -256,6 +249,24 @@ export default function Reports({ tenant }) {
           ))}
         </div>
       </div>
+  )
+
+  if (!ready || !calc) {
+    return (
+      <div className="flex flex-col gap-space-lg">
+        {header}
+        <SkeletonRows rows={5} />
+      </div>
+    )
+  }
+
+  const countedNumber = counted === '' ? null : Number(counted)
+  const todayDifference = countedNumber === null ? null : countedNumber - data.cashToday
+  const alreadyClosedToday = data.closings.some((c) => c.closing_date === localDate(0))
+
+  return (
+    <div className="flex flex-col gap-space-lg">
+      {header}
 
       {/* Cash reconciliation */}
       <section className="bg-surface-container-lowest rounded-xl p-space-lg shadow-sm flex flex-col gap-space-md">

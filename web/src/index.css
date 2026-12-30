@@ -348,30 +348,30 @@ html[lang="hi"] body *:not(.material-symbols-outlined) {
   --color-error-container: #6b1d18;
   --color-on-error: #690005;
   --color-on-error-container: #ffdad6;
-  --color-surface: #0f1115;
-  --color-surface-bright: #3a3e48;
-  --color-surface-dim: #0f1115;
-  --color-surface-variant: #3a3e48;
-  --color-surface-container-lowest: #181b22;
-  --color-surface-container-low: #1c1f27;
-  --color-surface-container: #23262f;
-  --color-surface-container-high: #2b2f39;
-  --color-surface-container-highest: #353a46;
-  --color-on-surface: #e3e5ec;
-  --color-on-surface-variant: #c4c6d0;
+  --color-surface: #0b1120;
+  --color-surface-bright: #2a3349;
+  --color-surface-dim: #0b1120;
+  --color-surface-variant: #2a3349;
+  --color-surface-container-lowest: #1a2236;
+  --color-surface-container-low: #0d1321;
+  --color-surface-container: #1a2133;
+  --color-surface-container-high: #222a3e;
+  --color-surface-container-highest: #2a3349;
+  --color-on-surface: #e6eaf5;
+  --color-on-surface-variant: #aeb6c8;
   --color-outline: #8e9099;
-  --color-outline-variant: #3f4451;
-  --color-background: #0f1115;
-  --color-on-background: #e3e5ec;
-  --color-inverse-surface: #e3e5ec;
+  --color-outline-variant: #2b3346;
+  --color-background: #0b1120;
+  --color-on-background: #e6eaf5;
+  --color-inverse-surface: #e6eaf5;
   --color-inverse-on-surface: #2f3136;
   --color-brand: #ffb77d;
   --color-brand-strong: #ffdcc3;
   --color-brand-accent: #ffb77d;
   --color-brand-soft: #4f2c00;
   --color-brand-tint: #2a1c10;
-  --color-ink: #e3e5ec;
-  --color-muted: #c4c6d0;
+  --color-ink: #e6eaf5;
+  --color-muted: #aeb6c8;
   --color-success: #68dba9;
 }
 
@@ -395,4 +395,18 @@ html[lang="hi"] body *:not(.material-symbols-outlined) {
 }
 @media (prefers-reduced-motion: reduce) {
   .sheet-backdrop, .sheet-panel { animation: none; }
+}
+
+/* ---------- Dark mode: visible field edges ---------- */
+/* Elements marked shadow-none (such as the sort dropdown inside its own pill) keep their clean look */
+:root[data-theme='dark'] input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not(.shadow-none),
+:root[data-theme='dark'] select:not(.shadow-none),
+:root[data-theme='dark'] textarea:not(.shadow-none) {
+  box-shadow: inset 0 0 0 1px #3b4660;
+}
+:root[data-theme='dark'] input:not([type='checkbox']):not([type='radio']):not([type='color']):not([type='range']):not(.shadow-none):focus,
+:root[data-theme='dark'] select:not(.shadow-none):focus,
+:root[data-theme='dark'] textarea:not(.shadow-none):focus {
+  box-shadow: inset 0 0 0 1.5px #ffb77d;
+  outline: none;
 }

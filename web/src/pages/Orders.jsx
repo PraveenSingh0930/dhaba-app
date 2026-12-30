@@ -63,7 +63,7 @@ export default function Orders({ me, tenant }) {
   const [reason, setReason] = useState('')
   const [, setError] = useToastError()
   const [message, setMessage] = useState('')
-  const [loading, setLoading] = useState(false)
+  const [, setLoading] = useState(false)
   const [cancelling, setCancelling] = useState(false)
 
   const canCancel = me.role === 'admin'
@@ -144,8 +144,6 @@ export default function Orders({ me, tenant }) {
     load()
   }
 
-  if (!ready) return <OrdersSkeleton />
-
   return (
     <section className="flex flex-col gap-space-lg">
       {/* Filters */}
@@ -167,7 +165,7 @@ export default function Orders({ me, tenant }) {
                 onClick={() => setRange(r.id)}
                 className={`inline-flex items-center gap-1 px-space-md py-1.5 rounded-lg font-label-md text-label-md transition-colors ${range === r.id ? 'bg-surface-container-lowest text-on-surface shadow-sm' : 'text-secondary hover:text-on-surface'}`}
               >
-                {loading && range === r.id && <Spinner />}
+                
                 {t(r.label)}
               </button>
             ))}
@@ -193,7 +191,8 @@ export default function Orders({ me, tenant }) {
 
       {message && <p className="text-sm text-success">{message}</p>}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
+      {!ready && <OrdersSkeleton />}
+      <div className={`grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start ${ready ? '' : 'hidden'}`}>
         {/* List */}
         <div className="lg:col-span-5 flex flex-col gap-space-sm">
           <div className="flex items-center justify-between px-space-xs py-1">

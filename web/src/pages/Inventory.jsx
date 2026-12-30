@@ -203,10 +203,10 @@ export default function Inventory({ me, tenant }) {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t("Search chicken, paneer, rice...")}
-              className="bg-transparent text-on-surface font-body-md text-body-md w-full focus:outline-none placeholder:text-on-surface-variant/70"
+              className="shadow-none bg-transparent text-on-surface font-body-md text-body-md w-full focus:outline-none placeholder:text-on-surface-variant/70"
             />
           </div>
-          <div className="grid grid-cols-4 sm:flex sm:items-center gap-1.5 sm:gap-space-xs w-full sm:w-auto">
+          <div role="tablist" aria-label={t("Stock filter")} className="grid w-full grid-cols-4 gap-1 rounded-xl bg-surface-container-low p-1 sm:inline-flex sm:w-auto">
             {FILTERS.map((f) => {
               const n = f.id === 'all' ? counts.all : counts[f.id]
               const active = filter === f.id
@@ -214,31 +214,37 @@ export default function Inventory({ me, tenant }) {
               return (
                 <button
                   key={f.id}
+                  role="tab"
+                  aria-selected={active}
                   onClick={() => setFilter(f.id)}
-                  className={`flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1 min-w-0 px-1 py-2 sm:px-space-md sm:py-space-xs rounded-xl sm:rounded-full font-label-md text-label-md transition-colors ${
+                  className={`flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 font-label-md text-label-md transition-colors sm:flex-row sm:px-space-md sm:py-1.5 ${
                     active
-                      ? 'bg-primary text-on-primary shadow-md'
+                      ? 'bg-primary text-on-primary shadow-sm'
                       : danger
-                        ? 'bg-surface-container-low text-error hover:bg-error-container'
-                        : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container'
+                        ? 'text-error hover:bg-error-container/40'
+                        : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
                   }`}
                 >
-                  <span className="text-[12px] leading-tight sm:text-label-md text-center whitespace-nowrap">{t(f.label)}</span>
-                  <span className="font-bold leading-none whitespace-nowrap">
-                    <span className="hidden sm:inline">(</span>{n}<span className="hidden sm:inline">)</span>
+                  <span className="whitespace-nowrap text-[12px] leading-tight sm:text-label-md">{t(f.label)}</span>
+                  <span
+                    className={`whitespace-nowrap rounded-full px-1.5 py-0.5 text-[11px] font-bold leading-none ${
+                      active ? 'bg-on-primary/20 text-on-primary' : danger ? 'bg-error-container text-error' : 'bg-surface-container-high text-on-surface-variant'
+                    }`}
+                  >
+                    {n}
                   </span>
                 </button>
               )
             })}
           </div>
         </div>
-        <div className="flex items-center gap-2 sm:gap-space-sm w-full lg:w-auto justify-end">
-          <button onClick={exportSheet} aria-label={t("Export Sheet")} className="flex items-center justify-center gap-space-xs bg-surface-container text-on-surface font-label-lg text-label-lg px-3.5 sm:px-space-md py-3 sm:py-2.5 rounded-xl sm:rounded-lg hover:bg-surface-container-high transition-all">
+        <div className="grid w-full grid-cols-[auto_1fr] gap-2 sm:flex sm:w-auto sm:items-center sm:gap-space-sm lg:w-auto">
+          <button onClick={exportSheet} aria-label={t("Export Sheet")} className="flex h-12 items-center justify-center gap-2 rounded-xl bg-surface-container px-4 font-label-lg text-label-lg text-on-surface transition-colors hover:bg-surface-container-high sm:h-auto sm:rounded-lg sm:px-space-md sm:py-2.5">
             <Icon name="download" className="text-[20px]" />
-            <span className="max-sm:hidden">{t("Export Sheet")}</span>
+            <span className="">{t("Export Sheet")}</span>
           </button>
           {canEdit && (
-            <button onClick={() => setAdding(true)} className="flex flex-1 sm:flex-none items-center justify-center gap-space-xs bg-primary text-on-primary font-label-lg text-label-lg px-space-lg py-3 sm:py-2.5 rounded-xl sm:rounded-lg shadow-md hover:bg-primary-container transition-transform active:scale-95">
+            <button onClick={() => setAdding(true)} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 font-label-lg text-label-lg text-on-primary shadow-md transition-colors hover:bg-primary-container sm:h-auto sm:w-auto sm:flex-none sm:rounded-lg sm:px-space-lg sm:py-2.5">
               <Icon name="add_circle" className="text-[20px]" />
               <span>{t("Add New Item")}</span>
             </button>
