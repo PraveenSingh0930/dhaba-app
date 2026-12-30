@@ -123,14 +123,22 @@ export default function Users({ me, tenant }) {
                   <td className="px-space-lg py-space-sm">{row.full_name || '(no name)'}{isMe && ' (you)'}{row.is_platform_admin && ' • Platform owner'}</td>
                   <td className="px-space-lg py-space-sm">{row.email || '-'}</td>
                   <td className="px-space-lg py-space-sm">
-                    <select
-                      value={row.role}
-                      disabled={busy || locked || (isMe && row.role === 'admin')}
-                      onChange={(e) => run(() => manageUsers({ action: 'set_role', user_id: row.id, role: e.target.value }), t("Role updated."), `role-${row.id}`)}
-                      className="bg-surface-container-low rounded-lg px-2 py-1 disabled:opacity-50"
-                    >
-                      {ROLES.map((r) => <option key={r} value={r}>{t(ROLE_LABELS[r])}</option>)}
-                    </select>
+                    <div className="inline-flex items-center gap-2">
+                      <select
+                        value={row.role}
+                        disabled={busy || locked || (isMe && row.role === 'admin')}
+                        onChange={(e) => run(() => manageUsers({ action: 'set_role', user_id: row.id, role: e.target.value }), t("Role updated."), `role-${row.id}`)}
+                        className="bg-surface-container-low rounded-lg px-2 py-1 disabled:opacity-50"
+                      >
+                        {ROLES.map((r) => <option key={r} value={r}>{t(ROLE_LABELS[r])}</option>)}
+                      </select>
+                      {busyKey === `role-${row.id}` && (
+                        <span className="inline-flex items-center gap-1 text-xs text-on-surface-variant" role="status" aria-live="polite">
+                          <Spinner className="text-[16px]" />
+                          {t("Saving...")}
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="px-space-lg py-space-sm">{row.is_active ? t("Active") : t("Deactivated")}</td>
                   <td className="px-space-lg py-space-sm">
