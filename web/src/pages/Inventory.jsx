@@ -7,7 +7,7 @@ import { MyTelegramAlerts } from '../components/TelegramSettings'
 import Spinner from '../components/Spinner'
 import RecipeEditor from '../components/RecipeEditor'
 import { canManageMenu, featureOn } from '../lib/permissions'
-import { downloadCsv, qty as fmtQty } from '../lib/format'
+import { downloadCsv, qty as fmtQty, rupees } from '../lib/format'
 import { InventorySkeleton } from '../components/Skeleton'
 import { useToastError, useToastSuccess } from '../lib/toast'
 import { t } from '../lib/i18n'
@@ -63,6 +63,7 @@ const trashBtn = 'flex h-10 w-10 shrink-0 items-center justify-center rounded-lg
 export default function Inventory({ me, tenant }) {
   const confirm = useConfirm()
   const [items, setItems] = useState([])
+  const [lastPrice, setLastPrice] = useState({}) // ingredient id -> price paid at its latest purchase
   const [filter, setFilter] = useState('all')
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState('name')
@@ -76,13 +77,18 @@ export default function Inventory({ me, tenant }) {
   const [ready, setReady] = useState(false)
 
   async function load() {
-    const { data, error } = await supabase
-      .from('ingredients')
-      .select('id, name, unit, current_qty, low_threshold, is_active')
-      .eq('tenant_id', tenant.id)
-      .order('name')
-    if (error) return setError(error.message)
-    setItems(data)
+    const [ing, prices] = await Promise.all([
+      supabase
+        .from('ingredients')
+        .select('id, name, unit, current_qty, low_threshold, is_active')
+        .eq('tenant_id', tenant.id)
+        .order('name'),
+      supabase.from('ingredient_last_purchase').select('ingredient_id, unit_cost').eq('tenant_id', tenant.id),
+    ])
+    if (ing.error) return setError(ing.error.message)
+    if (prices.error) return setError(prices.error.message)
+    setItems(ing.data)
+    setLastPrice(Object.fromEntries(prices.data.map((r) => [r.ingredient_id, Number(r.unit_cost)])))
   }
 
   useEffect(() => {
@@ -279,6 +285,7 @@ export default function Inventory({ me, tenant }) {
                 <div className="min-w-0">
                   <p className="font-label-sm text-label-sm text-secondary uppercase tracking-wider">{t("Current balance")}</p>
                   <p className={`font-numeric-pos-lg text-numeric-pos-lg leading-tight ${balanceTone}`}>{fmtQty(i.current_qty)} {i.unit}</p>
+                  <p className="font-body-sm text-body-sm text-on-surface-variant">{t("Last price")}: {lastPrice[i.id] != null ? `${rupees(lastPrice[i.id])} / ${i.unit}` : '—'}</p>
                 </div>
                 {canEdit && (
                   <div className="flex items-center gap-space-xs shrink-0">
@@ -315,6 +322,7 @@ export default function Inventory({ me, tenant }) {
               <tr className="bg-surface-container-low font-label-md text-label-md text-on-surface-variant uppercase tracking-wider">
                 <th className="py-space-md px-space-lg">{t("Item")}</th>
                 <th className="py-space-md px-space-md">{t("Current balance")}</th>
+                <th className="py-space-md px-space-md">{t("Last price")}</th>
                 <th className="py-space-md px-space-md">{t("Alert level")}</th>
                 <th className="py-space-md px-space-md">{t("Status")}</th>
                 {canEdit && <th className="py-space-md px-space-lg text-right">{t("Quick restock")}</th>}
@@ -342,6 +350,11 @@ export default function Inventory({ me, tenant }) {
                     <td className="py-space-md px-space-md">
                       <span className={`font-numeric-pos-md text-numeric-pos-md ${s === 'negative' ? 'text-error' : low ? 'text-primary' : 'text-on-surface'}`}>
                         {fmtQty(i.current_qty)} {i.unit}
+                      </span>
+                    </td>
+                    <td className="py-space-md px-space-md">
+                      <span className="font-numeric-pos-md text-numeric-pos-md text-on-surface whitespace-nowrap">
+                        {lastPrice[i.id] != null ? `${rupees(lastPrice[i.id])} / ${i.unit}` : '—'}
                       </span>
                     </td>
                     <td className="py-space-md px-space-md">

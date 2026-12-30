@@ -50,7 +50,7 @@ export default function Reports({ tenant }) {
         supabase.from('menu_items').select('id, name, price, is_active').eq('tenant_id', tenant.id).order('name'),
         supabase
           .from('order_items')
-          .select('menu_item_id, item_name, qty, line_total, orders!inner(created_at, status)')
+          .select('menu_item_id, item_name, qty, line_total, unit_cost_snapshot, orders!inner(created_at, status)')
           .eq('tenant_id', tenant.id)
           .eq('orders.status', 'paid')
           .gte('orders.created_at', from)
@@ -154,22 +154,26 @@ export default function Reports({ tenant }) {
       costPerDish[r.menu_item_id] = (costPerDish[r.menu_item_id] || 0) + inIngredientUnit * Number(ing.unit_cost)
     }
 
-    // Sales in the period, per dish
+    // Sales in the period, per dish. Each sold line uses the cost saved when it was sold;
+    // lines sold before costs were saved fall back to today's recipe cost.
     const sold = {}
     for (const row of data.sales) {
       const key = row.menu_item_id || `name:${row.item_name}`
-      sold[key] ||= { name: row.item_name, qty: 0, sales: 0, id: row.menu_item_id }
+      sold[key] ||= { name: row.item_name, qty: 0, sales: 0, id: row.menu_item_id, cost: 0, uncosted: false }
       sold[key].qty += Number(row.qty)
       sold[key].sales += Number(row.line_total)
+      const perPlate = row.unit_cost_snapshot != null ? Number(row.unit_cost_snapshot) : costPerDish[row.menu_item_id]
+      if (perPlate === undefined) sold[key].uncosted = true
+      else sold[key].cost += perPlate * Number(row.qty)
     }
 
     // Profit per dish uses the price before tax (tax is passed on to the government)
     const dishRows = Object.values(sold)
       .map((s) => {
-        const hasRecipe = s.id && costPerDish[s.id] !== undefined
         const menu = data.items.find((m) => m.id === s.id)
         const unitPrice = menu ? Number(menu.price) : s.qty ? s.sales / s.qty : 0
-        const unitCost = hasRecipe ? costPerDish[s.id] : null
+        const hasRecipe = !s.uncosted
+        const unitCost = hasRecipe ? (s.qty ? s.cost / s.qty : 0) : null
         return {
           key: s.id || s.name,
           name: s.name,
@@ -179,7 +183,7 @@ export default function Reports({ tenant }) {
           unitCost,
           profit: hasRecipe ? unitPrice - unitCost : null,
           margin: hasRecipe && unitPrice > 0 ? ((unitPrice - unitCost) / unitPrice) * 100 : null,
-          cost: hasRecipe ? unitCost * s.qty : null,
+          cost: hasRecipe ? s.cost : null,
         }
       })
       .sort((a, b) => b.sales - a.sales)
