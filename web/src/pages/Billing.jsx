@@ -10,6 +10,7 @@ import { buildItemStock } from '../lib/stock'
 import { loadQueue, queueBill, removeQueued, syncQueue, isNetworkError } from '../lib/offlineQueue'
 import { PageSkeleton } from '../components/Skeleton'
 import { useToast, useToastError, useToastSuccess } from '../lib/toast'
+import { matchesSearch } from '../lib/search'
 import { t } from '../lib/i18n'
 import { useConfirm } from '../lib/confirm'
 import { featureOn, maxDiscountPct } from '../lib/permissions'
@@ -84,7 +85,7 @@ function CustomerPicker({ customers, selected, onSelect, onCreate, busy }) {
     )
   }
   const needle = q.trim().toLowerCase()
-  const matches = customers.filter((c) => !needle || c.name.toLowerCase().includes(needle) || c.phone.includes(needle)).slice(0, 5)
+  const matches = customers.filter((c) => matchesSearch([c.name, c.phone], needle)).slice(0, 5)
   const exact = customers.some((c) => c.name.toLowerCase() === needle)
   return (
     <div className="flex flex-col gap-space-xs">
@@ -268,7 +269,7 @@ export default function Billing({ me, tenant }) {
 
   const visible = items.filter((i) => {
     if (category !== 'all' && i.category_id !== category) return false
-    return !search.trim() || i.name.toLowerCase().includes(search.trim().toLowerCase())
+    return matchesSearch([i.name], search)
   })
 
   const addOne = useCallback((itemId) => {

@@ -4,6 +4,7 @@ import Icon from '../components/Icon'
 import Spinner from '../components/Spinner'
 import { rupees } from '../lib/format'
 import { useToastError, useToastSuccess } from '../lib/toast'
+import { matchesSearch } from '../lib/search'
 import { t } from '../lib/i18n'
 
 const METHODS = [
@@ -70,10 +71,9 @@ export default function Udhaar({ tenant }) {
   }, [selectedId])
 
   const selected = customers.find((c) => c.id === selectedId) || null
-  const q = search.trim().toLowerCase()
   const shown = customers.filter((c) => {
     if (filter === 'owing' && c.balance <= 0) return false
-    return !q || c.name.toLowerCase().includes(q) || c.phone.includes(q)
+    return matchesSearch([c.name, c.phone], search)
   })
   const totalOwed = customers.reduce((sum, c) => sum + (c.balance > 0 ? c.balance : 0), 0)
 

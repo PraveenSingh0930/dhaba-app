@@ -9,6 +9,7 @@ import { canManageMenu } from '../lib/permissions'
 import { rupees, rupeesShort, dateTime, localDate, startOfLocalDay, endOfLocalDay, qty as fmtQty } from '../lib/format'
 import { OrdersSkeleton } from '../components/Skeleton'
 import { useToastError, useToastSuccess } from '../lib/toast'
+import { matchesSearch } from '../lib/search'
 import { t } from '../lib/i18n'
 import { useConfirm } from '../lib/confirm'
 
@@ -114,16 +115,9 @@ export default function Orders({ me, tenant }) {
       .then(({ data }) => setUsage(data || []))
   }, [selectedId, rows])
 
-  const q = search.trim().toLowerCase()
   const shown = rows.filter((r) => {
     if (filter !== 'all' && r.status !== filter) return false
-    if (!q) return true
-    return (
-      String(r.bill_no).includes(q) ||
-      (r.table_label || '').toLowerCase().includes(q) ||
-      r.payment_method.includes(q) ||
-      (r.profiles?.full_name || '').toLowerCase().includes(q)
-    )
+    return matchesSearch([String(r.bill_no), r.table_label, r.payment_method, r.profiles?.full_name], search)
   })
   const sorted = sortRows(shown, sort)
   const paidCount = rows.filter((r) => r.status === 'paid').length

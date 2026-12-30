@@ -13,6 +13,7 @@ import Sheet, { sheetCancelBtn, sheetSaveBtn } from '../components/Sheet'
 import Login from './Login'
 import { ScreenLoader, Skeleton, SkeletonRows } from '../components/Skeleton'
 import { useToastError, useToastSuccess } from '../lib/toast'
+import { matchesSearch } from '../lib/search'
 import { t } from '../lib/i18n'
 
 const GENERIC = { name: 'DhabaPOS', tagline: 'Platform owner console', logo_url: null }
@@ -179,9 +180,8 @@ function Console({ profile, onSignOut, signingOut }) {
   const liveNotices = notices.filter((n) => noticeState(n) === 'Live').length
 
   const visibleShops = useMemo(() => {
-    const q = search.trim().toLowerCase()
     return shops.filter((s) => {
-      if (q && !s.name.toLowerCase().includes(q) && !s.slug.includes(q)) return false
+      if (!matchesSearch([s.name, s.slug], search)) return false
       if (filter === 'active') return s.is_active
       if (filter === 'suspended') return !s.is_active
       if (filter === 'quiet') return s.is_active && s.bills === 0

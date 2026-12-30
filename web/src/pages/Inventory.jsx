@@ -10,6 +10,7 @@ import { canManageMenu, featureOn } from '../lib/permissions'
 import { downloadCsv, qty as fmtQty, rupees } from '../lib/format'
 import { InventorySkeleton } from '../components/Skeleton'
 import { useToastError, useToastSuccess } from '../lib/toast'
+import { matchScore, rankMatches } from '../lib/search'
 import { t } from '../lib/i18n'
 import { useConfirm } from '../lib/confirm'
 
@@ -34,6 +35,8 @@ const MOVE_TYPES = [
   { id: 'wastage', label: 'Wastage / Loss', icon: 'delete_sweep' },
   { id: 'adjustment', label: 'Physical Count', icon: 'equalizer' },
 ]
+
+const PAGE_SIZE = 15
 
 function statusOf(i) {
   if (!i.is_active) return 'inactive'
@@ -67,6 +70,7 @@ export default function Inventory({ me, tenant }) {
   const [filter, setFilter] = useState('all')
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState('name')
+  const [page, setPage] = useState(1)
   const [adding, setAdding] = useState(false)
   const [adjusting, setAdjusting] = useState(null) // { item, type }
   const setMessage = useToastSuccess()
@@ -124,14 +128,19 @@ export default function Inventory({ me, tenant }) {
 
   const q = search.trim().toLowerCase()
   const shown = items.filter((i) => {
-    if (!i.is_active) return filter === 'all' && (!q || i.name.toLowerCase().includes(q))
+    if (q && matchScore([i.name], q) === null) return false
+    if (!i.is_active) return filter === 'all'
     if (filter === 'in' && statusOf(i) !== 'in') return false
     if (filter === 'low' && statusOf(i) !== 'low') return false
     if (filter === 'negative' && statusOf(i) !== 'negative') return false
-    return !q || i.name.toLowerCase().includes(q)
+    return true
   })
 
-  const sorted = sortInventory(shown, sort)
+  // While searching, the closest matches come first; ties keep the chosen sort order
+  const sorted = rankMatches(sortInventory(shown, sort), search, (i) => [i.name])
+  const pageCount = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE))
+  const safePage = Math.min(page, pageCount)
+  const pageItems = sorted.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
 
   function exportSheet() {
     downloadCsv(`inventory-${new Date().toISOString().slice(0, 10)}.csv`, [
@@ -206,7 +215,7 @@ export default function Inventory({ me, tenant }) {
             <Icon name="search" className="text-on-surface-variant text-[20px] mr-2" />
             <input
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => { setSearch(e.target.value); setPage(1) }}
               placeholder={t("Search chicken, paneer, rice...")}
               className="shadow-none bg-transparent text-on-surface font-body-md text-body-md w-full focus:outline-none placeholder:text-on-surface-variant/70"
             />
@@ -221,7 +230,7 @@ export default function Inventory({ me, tenant }) {
                   key={f.id}
                   role="tab"
                   aria-selected={active}
-                  onClick={() => setFilter(f.id)}
+                  onClick={() => { setFilter(f.id); setPage(1) }}
                   className={`flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 font-label-md text-label-md transition-colors sm:flex-row sm:px-space-md sm:py-1.5 ${
                     active
                       ? 'bg-primary text-on-primary shadow-sm'
@@ -258,13 +267,13 @@ export default function Inventory({ me, tenant }) {
       </div>
 
       <div className="flex justify-end">
-        <SortSelect value={sort} onChange={setSort} options={INVENTORY_SORTS} />
+        <SortSelect value={sort} onChange={(v) => { setSort(v); setPage(1) }} options={INVENTORY_SORTS} />
       </div>
 
       {/* Phone: one card per ingredient */}
       <div className="md:hidden flex flex-col gap-space-sm">
         {shown.length === 0 && <p className="px-1 text-on-surface-variant">{t("No items match.")}</p>}
-        {sorted.map((i) => {
+        {pageItems.map((i) => {
           const s = statusOf(i)
           const p = pill[s]
           const tone = s === 'negative' ? 'border-l-4 border-error' : s === 'low' ? 'border-l-4 border-primary' : 'border-l-4 border-transparent'
@@ -329,7 +338,7 @@ export default function Inventory({ me, tenant }) {
               </tr>
             </thead>
             <tbody className="font-body-md text-body-md">
-              {sorted.map((i) => {
+              {pageItems.map((i) => {
                 const s = statusOf(i)
                 const p = pill[s]
                 const rowTone = s === 'negative' ? 'bg-error-container/10' : s === 'low' ? 'bg-primary-fixed/10' : ''
@@ -400,6 +409,8 @@ export default function Inventory({ me, tenant }) {
           </table>
         </div>
       </div>
+
+      <Pager page={safePage} pageCount={pageCount} total={sorted.length} onChange={setPage} />
 
       <RecipeEditor me={me} tenant={tenant} />
 

@@ -7,6 +7,7 @@ import { canManageMenu } from '../lib/permissions'
 import { PageSkeleton } from './Skeleton'
 import { useToastError, useToastSuccess } from '../lib/toast'
 import { rupees } from '../lib/format'
+import { matchesSearch } from '../lib/search'
 import { t } from '../lib/i18n'
 import { useConfirm } from '../lib/confirm'
 
@@ -129,10 +130,7 @@ export default function RecipeEditor({ me, tenant }) {
     await load()
   }
 
-  const shown = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    return menuItems.filter((m) => !q || m.name.toLowerCase().includes(q))
-  }, [menuItems, search])
+  const shown = useMemo(() => menuItems.filter((m) => matchesSearch([m.name], search)), [menuItems, search])
 
   const withRecipe = menuItems.filter((m) => (linesByItem[m.id] || []).length > 0).length
   const selected = menuItems.find((m) => m.id === selectedId) || null
