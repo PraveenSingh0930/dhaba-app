@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 import Icon from '../components/Icon'
 import Spinner from '../components/Spinner'
 import { rupees } from '../lib/format'
-import { useToastError } from '../lib/toast'
+import { useToastError, useToastSuccess } from '../lib/toast'
 import { t } from '../lib/i18n'
 
 const METHODS = [
@@ -36,7 +36,7 @@ export default function Udhaar({ tenant }) {
   const [method, setMethod] = useState('cash')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
-  const [message, setMessage] = useState('')
+  const setMessage = useToastSuccess()
   const [, setError] = useToastError()
 
   async function load() {
@@ -139,7 +139,6 @@ export default function Udhaar({ tenant }) {
         </div>
       </div>
 
-      {message && <p className="text-sm text-success">{message}</p>}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start">
         {/* Customer list */}

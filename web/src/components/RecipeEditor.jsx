@@ -5,7 +5,7 @@ import Spinner from './Spinner'
 import { usePending } from '../lib/usePending'
 import { canManageMenu } from '../lib/permissions'
 import { PageSkeleton } from './Skeleton'
-import { useToastError } from '../lib/toast'
+import { useToastError, useToastSuccess } from '../lib/toast'
 import { rupees } from '../lib/format'
 import { t } from '../lib/i18n'
 import { useConfirm } from '../lib/confirm'
@@ -29,7 +29,7 @@ export default function RecipeEditor({ me, tenant }) {
   const [selectedId, setSelectedId] = useState('')
   const [rows, setRows] = useState([])
   const [search, setSearch] = useState('')
-  const [message, setMessage] = useState('')
+  const setMessage = useToastSuccess()
   const [, setError] = useToastError()
   const [pending, run] = usePending()
   const [ready, setReady] = useState(false)
@@ -148,7 +148,6 @@ export default function RecipeEditor({ me, tenant }) {
         </p>
       </header>
 
-      {message && <p className="text-sm text-success">{message}</p>}
 
       <div className="grid grid-cols-1 lg:grid-cols-[280px_minmax(0,1fr)] gap-space-lg items-start">
         {/* Dish list */}

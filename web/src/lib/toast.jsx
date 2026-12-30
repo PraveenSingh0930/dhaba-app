@@ -9,6 +9,7 @@ const MAX_VISIBLE = 3
 const STYLES = {
   error: { chip: 'bg-error-container text-error', bar: 'bg-error', title: 'Something went wrong', icon: 'error' },
   info: { chip: 'bg-primary-fixed text-primary', bar: 'bg-primary', title: 'Heads up', icon: 'info' },
+  success: { chip: 'bg-tertiary-fixed text-tertiary', bar: 'bg-tertiary', title: 'Done', icon: 'check_circle' },
 }
 
 // Shows short messages at the bottom centre of the screen and hides them after the configured duration
@@ -36,6 +37,7 @@ export function ToastProvider({ children }) {
       show,
       error: (message, duration) => show(message, 'error', duration),
       info: (message, duration) => show(message, 'info', duration),
+      success: (message, duration) => show(message, 'success', duration),
     }),
     [show],
   )
@@ -101,4 +103,15 @@ export function useToastError() {
     [toast],
   )
   return [error, setError]
+}
+
+// Drop-in replacement for useState('') used for confirmations: every non-empty message shows as a success toast
+export function useToastSuccess() {
+  const toast = useToast()
+  return useCallback(
+    (message) => {
+      if (message) toast.success(message)
+    },
+    [toast],
+  )
 }

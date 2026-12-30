@@ -8,7 +8,7 @@ import Receipt from '../components/Receipt'
 import { canManageMenu } from '../lib/permissions'
 import { rupees, rupeesShort, dateTime, localDate, startOfLocalDay, endOfLocalDay, qty as fmtQty } from '../lib/format'
 import { OrdersSkeleton } from '../components/Skeleton'
-import { useToastError } from '../lib/toast'
+import { useToastError, useToastSuccess } from '../lib/toast'
 import { t } from '../lib/i18n'
 import { useConfirm } from '../lib/confirm'
 
@@ -62,7 +62,7 @@ export default function Orders({ me, tenant }) {
   const [usage, setUsage] = useState([])
   const [reason, setReason] = useState('')
   const [, setError] = useToastError()
-  const [message, setMessage] = useState('')
+  const setMessage = useToastSuccess()
   const [, setLoading] = useState(false)
   const [cancelling, setCancelling] = useState(false)
 
@@ -189,7 +189,6 @@ export default function Orders({ me, tenant }) {
         </div>
       </div>
 
-      {message && <p className="text-sm text-success">{message}</p>}
 
       {!ready && <OrdersSkeleton />}
       <div className={`grid grid-cols-1 lg:grid-cols-12 gap-space-lg items-start ${ready ? '' : 'hidden'}`}>

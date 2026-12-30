@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 import Icon from '../components/Icon'
 import Spinner from '../components/Spinner'
 import SmartImage from '../components/SmartImage'
-import { useToastError } from '../lib/toast'
+import { useToastError, useToastSuccess } from '../lib/toast'
 import { t } from '../lib/i18n'
 import { MyTelegramAlerts, ShopTelegramChats } from '../components/TelegramSettings'
 import { featureOn } from '../lib/permissions'
@@ -25,7 +25,7 @@ export default function Settings({ tenant, onSaved }) {
   })
   const [busy, setBusy] = useState(false)
   const [uploading, setUploading] = useState(false)
-  const [message, setMessage] = useState('')
+  const setMessage = useToastSuccess()
   const [, setError] = useToastError()
 
   async function uploadLogo(e) {
@@ -94,7 +94,6 @@ export default function Settings({ tenant, onSaved }) {
         <h2 className="font-headline-lg text-headline-lg text-on-surface">{t("Shop settings")}</h2>
         <p className="font-body-md text-body-md text-on-surface-variant">Name, logo, colours and receipt details for /{tenant.slug}.</p>
       </div>
-      {message && <p className="text-sm text-success">{message}</p>}
 
       <form onSubmit={save} className="bg-surface-container-lowest rounded-xl shadow-sm p-space-lg grid gap-space-md sm:grid-cols-2">
         <p className="sm:col-span-2 font-body-sm text-body-sm text-on-surface-variant flex items-center gap-2">

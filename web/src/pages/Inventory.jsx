@@ -9,7 +9,7 @@ import RecipeEditor from '../components/RecipeEditor'
 import { canManageMenu, featureOn } from '../lib/permissions'
 import { downloadCsv, qty as fmtQty } from '../lib/format'
 import { InventorySkeleton } from '../components/Skeleton'
-import { useToastError } from '../lib/toast'
+import { useToastError, useToastSuccess } from '../lib/toast'
 import { t } from '../lib/i18n'
 import { useConfirm } from '../lib/confirm'
 
@@ -68,7 +68,7 @@ export default function Inventory({ me, tenant }) {
   const [sort, setSort] = useState('name')
   const [adding, setAdding] = useState(false)
   const [adjusting, setAdjusting] = useState(null) // { item, type }
-  const [message, setMessage] = useState('')
+  const setMessage = useToastSuccess()
   const [, setError] = useToastError()
   const [deletingId, setDeletingId] = useState(null)
   const canEdit = canManageMenu(me.role)
@@ -145,7 +145,6 @@ export default function Inventory({ me, tenant }) {
 
   return (
     <section className="flex flex-col gap-space-lg">
-      {message && <p className="text-sm text-success">{message}</p>}
 
       {/* Summary */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-space-md">

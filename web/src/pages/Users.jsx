@@ -4,7 +4,7 @@ import { manageUsers } from '../lib/users'
 import { ROLE_LABELS, ROLES } from '../lib/permissions'
 import Spinner from '../components/Spinner'
 import { UsersSkeleton } from '../components/Skeleton'
-import { useToastError } from '../lib/toast'
+import { useToastError, useToastSuccess } from '../lib/toast'
 import { t } from '../lib/i18n'
 
 const blank = { name: '', email: '', password: '', role: 'employee' }
@@ -16,7 +16,7 @@ export default function Users({ me, tenant }) {
   const [form, setForm] = useState(blank)
   const [resetId, setResetId] = useState(null)
   const [newPassword, setNewPassword] = useState('')
-  const [message, setMessage] = useState('')
+  const setMessage = useToastSuccess()
   const [, setError] = useToastError()
   const [busyKey, setBusyKey] = useState(null) // which action is running, e.g. 'add' or 'active-<id>'
   const busy = !!busyKey
@@ -75,7 +75,6 @@ export default function Users({ me, tenant }) {
         <h2 className="font-headline-lg text-headline-lg text-on-surface">{t("Users")}</h2>
         <p className="font-body-md text-body-md text-on-surface-variant">Staff who can sign in to {tenant.name}.</p>
       </div>
-      <p className="min-h-[1.25rem] text-sm text-success" role="status" aria-live="polite">{message}</p>
 
       <form onSubmit={addUser} className="bg-surface-container-lowest rounded-xl shadow-sm p-space-lg grid gap-space-md md:grid-cols-5 items-end">
         <label className="flex flex-col gap-1 font-label-md text-label-md text-on-surface-variant">

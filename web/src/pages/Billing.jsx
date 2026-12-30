@@ -9,7 +9,7 @@ import { rupees, rupeesShort } from '../lib/format'
 import { buildItemStock } from '../lib/stock'
 import { loadQueue, queueBill, removeQueued, syncQueue, isNetworkError } from '../lib/offlineQueue'
 import { PageSkeleton } from '../components/Skeleton'
-import { useToastError } from '../lib/toast'
+import { useToast, useToastError, useToastSuccess } from '../lib/toast'
 import { t } from '../lib/i18n'
 import { useConfirm } from '../lib/confirm'
 import { featureOn, maxDiscountPct } from '../lib/permissions'
@@ -146,7 +146,8 @@ export default function Billing({ me, tenant }) {
   const [busy, setBusy] = useState(false)
   const [, setError] = useToastError()
   const [tableError, setTableError] = useState('')
-  const [message, setMessage] = useState('')
+  const setMessage = useToastSuccess()
+  const toast = useToast()
   const [bill, setBill] = useState(null) // last bill, shown on the receipt
   const [sheetOpen, setSheetOpen] = useState(false) // phones: cart opens as a sheet
   const [paidCheck, setPaidCheck] = useState(null) // bill waiting for the cashier's payment answer
@@ -368,7 +369,7 @@ export default function Billing({ me, tenant }) {
       setTable('')
       setCustomer(null)
       setSheetOpen(false)
-      setMessage(t('No internet. The bill is saved on this phone and will be sent when it is back.'))
+      toast.info(t('No internet. The bill is saved on this phone and will be sent when it is back.'))
       return
     }
     if (error) return setError(error.message)
@@ -386,7 +387,7 @@ export default function Billing({ me, tenant }) {
   function notPaid() {
     setPaidCheck(null)
     setBill(null)
-    setMessage(t('Bill not saved. Your cart is still here.'))
+    toast.error(t('Bill not saved. Your cart is still here.'))
   }
 
   async function discardPending(ref) {
@@ -623,7 +624,6 @@ export default function Billing({ me, tenant }) {
         </div>
       </div>
 
-      {message && <p className="text-sm text-success">{message}</p>}
 
       {pending.length > 0 && (
         <section className="bg-tertiary-fixed/30 rounded-xl p-space-md flex flex-col gap-space-sm">

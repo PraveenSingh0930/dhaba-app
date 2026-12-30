@@ -12,7 +12,7 @@ import ColourPicker, { DARK_PRESETS, LIGHT_PRESETS, lighten } from '../component
 import Sheet, { sheetCancelBtn, sheetSaveBtn } from '../components/Sheet'
 import Login from './Login'
 import { ScreenLoader, Skeleton, SkeletonRows } from '../components/Skeleton'
-import { useToastError } from '../lib/toast'
+import { useToastError, useToastSuccess } from '../lib/toast'
 import { t } from '../lib/i18n'
 
 const GENERIC = { name: 'DhabaPOS', tagline: 'Platform owner console', logo_url: null }
@@ -97,7 +97,7 @@ function Console({ profile, onSignOut, signingOut }) {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('all')
   const [logShop, setLogShop] = useState('all')
-  const [message, setMessage] = useState('')
+  const setMessage = useToastSuccess()
   const [, setError] = useToastError()
   const [togglingId, setTogglingId] = useState(null)
   const [modal, setModal] = useState(null) // 'create' | { type: 'edit' | 'clear', shop }
@@ -257,17 +257,6 @@ function Console({ profile, onSignOut, signingOut }) {
             </div>
           </div>
         </header>
-
-        {message && (
-          <div className="flex items-center justify-between gap-space-md rounded-xl bg-tertiary-fixed/50 text-on-tertiary-fixed px-space-md py-space-sm">
-            <span className="font-label-md text-label-md flex items-center gap-2">
-              <Icon name="check_circle" className="text-[18px]" /> {message}
-            </span>
-            <button onClick={() => setMessage('')} className="p-1 rounded hover:bg-black/5" aria-label={t("Dismiss")}>
-              <Icon name="close" className="text-[18px]" />
-            </button>
-          </div>
-        )}
 
         {/* Tabs */}
         <nav className="sticky top-0 z-20 bg-surface/90 backdrop-blur py-space-sm">
@@ -1242,14 +1231,13 @@ function ClearDataDialog({ shop, onClose, onDone }) {
   const [typed, setTyped] = useState('')
   const [busy, setBusy] = useState(false)
   const [, setError] = useToastError()
-  const [result, setResult] = useState(null)
+  const showSuccess = useToastSuccess()
 
   const chosen = CLEAR_OPTIONS.filter((o) => picked[o.id]).map((o) => o.id)
   const ready = chosen.length > 0 && typed.trim() === shop.slug && !busy
 
   async function clear() {
     setError('')
-    setResult(null)
     setBusy(true)
     try {
       const dataScopes = chosen.filter((id) => id !== 'users')
@@ -1262,7 +1250,7 @@ function ClearDataDialog({ shop, onClose, onDone }) {
       if (chosen.includes('users')) {
         await manageUsers({ action: 'clear_users', tenant_id: shop.id })
       }
-      setResult(counts ? `Cleared: ${Object.entries(counts).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k.replaceAll('_', ' ')}`).join(', ') || t("nothing to clear")}` : t("Staff logins deleted."))
+      showSuccess(counts ? `Cleared: ${Object.entries(counts).filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k.replaceAll('_', ' ')}`).join(', ') || t("nothing to clear")}` : t("Staff logins deleted."))
       setPicked({})
       setTyped('')
       onDone()
@@ -1301,8 +1289,6 @@ function ClearDataDialog({ shop, onClose, onDone }) {
         Type <strong className="text-on-surface">{shop.slug}</strong> to confirm
         <input value={typed} onChange={(e) => setTyped(e.target.value)} className={field} placeholder={shop.slug} />
       </label>
-
-      {result && <p className="text-sm text-success">{result}</p>}
 
       <div className="flex justify-end gap-space-sm max-sm:hidden sticky bottom-0 z-10 -mx-space-md sm:-mx-space-lg px-space-md sm:px-space-lg pt-space-sm pb-[max(env(safe-area-inset-bottom),0.75rem)] bg-surface-container-lowest border-t border-outline-variant/60 shadow-[0_-10px_16px_-8px_rgba(0,0,0,0.18)]">
         <button onClick={onClose} disabled={busy} className={btnGhost}>{t("Close")}</button>

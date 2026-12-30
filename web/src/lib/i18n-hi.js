@@ -1,6 +1,7 @@
 // Hindi translations, keyed by the English text. Missing keys fall back to English.
 // Brand names and examples stay in English.
 export const HI = {
+  "Done": "हो गया",
  "AMT": "रकम",
  "Above alert level": "चेतावनी स्तर से ऊपर",
  "Account not active": "खाता सक्रिय नहीं है",

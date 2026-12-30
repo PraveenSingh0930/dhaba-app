@@ -7,7 +7,7 @@ import { rupees } from '../lib/format'
 import Icon from '../components/Icon'
 import Sheet, { sheetCancelBtn, sheetSaveBtn } from '../components/Sheet'
 import { PageSkeleton } from '../components/Skeleton'
-import { useToastError } from '../lib/toast'
+import { useToastError, useToastSuccess } from '../lib/toast'
 import { t } from '../lib/i18n'
 import { useConfirm } from '../lib/confirm'
 import SortSelect from '../components/SortSelect'
@@ -49,7 +49,7 @@ export default function Menu({ me, tenant }) {
   const [showImport, setShowImport] = useState(false)
   const [newCategory, setNewCategory] = useState('')
   const [csv, setCsv] = useState('')
-  const [message, setMessage] = useState('')
+  const setMessage = useToastSuccess()
   const [, setError] = useToastError()
   const [pending, run] = usePending()
 
@@ -258,7 +258,6 @@ export default function Menu({ me, tenant }) {
           {t("You can view the menu. Only Managers and above can change it.")}
         </p>
       )}
-      {message && <p className="font-body-sm text-body-sm text-success">{message}</p>}
 
       {/* Categories */}
       {/* Categories: filter chips with edit and delete controls */}
