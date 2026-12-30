@@ -700,6 +700,17 @@ function UsageBar({ label, used, limit, pct, detail }) {
 
 function UsagePanel({ dbBytes }) {
   const [entered, setEntered] = useState(readUsage)
+  const [probe, setProbe] = useState(null)
+  const [probing, setProbing] = useState(false)
+
+  // Asks Supabase's metrics (through a platform-owner-only function) which realtime series exist
+  async function checkLive() {
+    setProbing(true)
+    setProbe(null)
+    const { data, error } = await supabase.functions.invoke('realtime-metrics-probe')
+    setProbing(false)
+    setProbe(error ? { error: error.message } : data)
+  }
   const messages = Number(entered.messages) || 0
   const connections = Number(entered.connections) || 0
   const msgPct = (messages / USAGE_FREE.messages) * 100
@@ -741,6 +752,38 @@ function UsagePanel({ dbBytes }) {
         <div className={`rounded-xl p-space-md flex items-start gap-space-sm ${verdict.tone}`}>
           <Icon name={verdict.icon} className="text-[22px] mt-0.5" />
           <p className="font-body-md text-body-md">{verdict.text}</p>
+        </div>
+
+        <div className="flex flex-col gap-space-sm rounded-xl bg-surface-container-low p-space-md">
+          <div className="flex flex-wrap items-center justify-between gap-space-sm">
+            <span className="font-label-md text-label-md text-on-surface">{t("Live realtime connections")}</span>
+            <button
+              type="button"
+              onClick={checkLive}
+              disabled={probing}
+              className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 font-label-md text-label-md text-on-primary disabled:opacity-50"
+            >
+              {probing && <Spinner />}
+              {probing ? t("Checking...") : t("Check live metrics")}
+            </button>
+          </div>
+          {probe && probe.error && <p className="font-body-sm text-body-sm text-error">{probe.error}</p>}
+          {probe && !probe.error && (
+            probe.realtime_related?.length ? (
+              <div className="flex flex-col gap-1">
+                <p className="font-body-sm text-body-sm text-on-surface-variant">{t("Supabase reports these realtime series:")}</p>
+                <ul className="font-mono text-xs text-on-surface break-all">
+                  {probe.realtime_related.map((n) => (
+                    <li key={n}>{n}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p className="font-body-sm text-body-sm text-on-surface-variant">
+                {t("Supabase's metrics did not return a realtime connection count ({n} series checked). Use the Usage page figure above for now.", { n: probe.total_series ?? 0 })}
+              </p>
+            )
+          )}
         </div>
 
         <div className="grid gap-space-md md:grid-cols-2">
