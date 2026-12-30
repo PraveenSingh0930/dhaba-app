@@ -75,7 +75,7 @@ export default function Users({ me, tenant }) {
         <h2 className="font-headline-lg text-headline-lg text-on-surface">{t("Users")}</h2>
         <p className="font-body-md text-body-md text-on-surface-variant">Staff who can sign in to {tenant.name}.</p>
       </div>
-      {message && <p className="text-sm text-success">{message}</p>}
+      <p className="min-h-[1.25rem] text-sm text-success" role="status" aria-live="polite">{message}</p>
 
       <form onSubmit={addUser} className="bg-surface-container-lowest rounded-xl shadow-sm p-space-lg grid gap-space-md md:grid-cols-5 items-end">
         <label className="flex flex-col gap-1 font-label-md text-label-md text-on-surface-variant">
@@ -123,7 +123,7 @@ export default function Users({ me, tenant }) {
                   <td className="px-space-lg py-space-sm">{row.full_name || '(no name)'}{isMe && ' (you)'}{row.is_platform_admin && ' • Platform owner'}</td>
                   <td className="px-space-lg py-space-sm">{row.email || '-'}</td>
                   <td className="px-space-lg py-space-sm">
-                    <div className="inline-flex items-center gap-2">
+                    <div className="flex min-w-[11rem] items-center gap-2">
                       <select
                         value={row.role}
                         disabled={busy || locked || (isMe && row.role === 'admin')}
@@ -132,12 +132,9 @@ export default function Users({ me, tenant }) {
                       >
                         {ROLES.map((r) => <option key={r} value={r}>{t(ROLE_LABELS[r])}</option>)}
                       </select>
-                      {busyKey === `role-${row.id}` && (
-                        <span className="inline-flex items-center gap-1 text-xs text-on-surface-variant" role="status" aria-live="polite">
-                          <Spinner className="text-[16px]" />
-                          {t("Saving...")}
-                        </span>
-                      )}
+                      <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center" aria-label={busyKey === `role-${row.id}` ? t("Saving...") : undefined}>
+                        {busyKey === `role-${row.id}` && <Spinner className="text-[16px]" />}
+                      </span>
                     </div>
                   </td>
                   <td className="px-space-lg py-space-sm">{row.is_active ? t("Active") : t("Deactivated")}</td>
