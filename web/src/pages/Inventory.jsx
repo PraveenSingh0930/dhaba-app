@@ -418,6 +418,7 @@ export default function Inventory({ me, tenant }) {
         <AdjustModal
           tenantId={tenant.id}
           item={adjusting.item}
+          lastPrice={lastPrice[adjusting.item.id]}
           initialType={adjusting.type}
           onClose={() => setAdjusting(null)}
           onSaved={(text) => {
@@ -575,7 +576,7 @@ function AddItemModal({ onClose, onSaved, tenantId }) {
   )
 }
 
-function AdjustModal({ item, initialType, onClose, onSaved, tenantId }) {
+function AdjustModal({ item, initialType, onClose, onSaved, tenantId, lastPrice }) {
   const [type, setType] = useState(initialType)
   const [amount, setAmount] = useState('')
   const [reason, setReason] = useState('')
@@ -668,6 +669,9 @@ function AdjustModal({ item, initialType, onClose, onSaved, tenantId }) {
         {type === 'purchase' && (
           <label className="flex flex-col gap-2">
             <span className="font-label-lg text-label-lg text-on-surface">{t("Cost per {unit} (₹, optional)", { unit: item.unit })}</span>
+            <span className="font-body-sm text-body-sm text-on-surface-variant">
+              {t("Last price")}: {lastPrice != null ? `${rupees(lastPrice)} / ${item.unit}` : t("No purchase price yet")}
+            </span>
             <input type="number" inputMode="decimal" min="0" step="0.01" value={cost} onChange={(e) => setCost(e.target.value)} placeholder={String(item.unit_cost ?? 0)}
               className="w-full bg-surface-container-low rounded-xl px-space-md py-3.5 text-on-surface font-numeric-pos-md text-numeric-pos-md focus:bg-surface-container focus:outline-none" />
             <span className="font-body-sm text-body-sm text-on-surface-variant">{t("Saves as this ingredient's cost for food cost in Reports")}</span>
