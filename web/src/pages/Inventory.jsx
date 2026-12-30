@@ -38,6 +38,24 @@ const MOVE_TYPES = [
 
 const PAGE_SIZE = 15
 
+// Previous / next controls under the item list; hidden when everything fits on one page
+function Pager({ page, pageCount, total, onChange }) {
+  if (total <= PAGE_SIZE) return null
+  const from = (page - 1) * PAGE_SIZE + 1
+  const to = Math.min(page * PAGE_SIZE, total)
+  const btn = 'px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high disabled:opacity-40'
+  return (
+    <nav className="mt-space-md flex flex-wrap items-center justify-between gap-space-sm" aria-label={t("Pagination")}>
+      <span className="font-body-sm text-body-sm text-on-surface-variant">{t("Showing {from}-{to} of {total}", { from, to, total })}</span>
+      <div className="flex items-center gap-2">
+        <button type="button" onClick={() => onChange(page - 1)} disabled={page <= 1} className={btn}>{t("Previous")}</button>
+        <span className="px-2 font-label-md text-label-md text-on-surface">{page} / {pageCount}</span>
+        <button type="button" onClick={() => onChange(page + 1)} disabled={page >= pageCount} className={btn}>{t("Next")}</button>
+      </div>
+    </nav>
+  )
+}
+
 function statusOf(i) {
   if (!i.is_active) return 'inactive'
   const q = Number(i.current_qty)
